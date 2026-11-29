@@ -173,6 +173,10 @@ def test_reports_broken_links(tmp_path):
     assert "missing/page" in found[0]
 
 
+def test_reveal_shows_hidden_characters_and_terminal_controls_as_escapes():
+    assert wl.reveal("a\u200bb\x1b[2Jc\u202ed\tok") == "a\\u200bb\\x1b[2Jc\\u202ed\tok"
+
+
 def test_problems_are_safe_to_print(tmp_path):
     root = valid_wiki(tmp_path)
     make_wiki(root, {"about/luis.md": page("Luis", "[[evil\x1b[2Jname]]\n")})

@@ -21,7 +21,7 @@ PAGE_PATH = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*\.md$"
 
 _LINK = re.compile(r"\[\[[^\]]+\]\]")
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn"})
-_ALLOWED_CONTROLS = frozenset("\t\r")
+_ALLOWED_CONTROLS = frozenset("\t\n\r")
 _BOM = "\ufeff"
 
 
@@ -41,6 +41,12 @@ def _is_hidden(char: str) -> bool:
     if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:  # variation selectors
         return True
     return unicodedata.category(char) in _HIDDEN_CATEGORIES and char not in _ALLOWED_CONTROLS
+
+
+def reveal(text: str) -> str:
+    """`text` with hidden characters and terminal controls shown as escapes, for reviewing."""
+    shown = "".join(f"\\u{ord(char):04x}" if _is_hidden(char) and char != "\x1b" else char for char in text)
+    return visible(shown)
 
 
 def _hidden_characters(path: str, text: str) -> str | None:
