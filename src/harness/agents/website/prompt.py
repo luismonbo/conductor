@@ -20,7 +20,7 @@ SYSTEM_PROMPT = (
     "Before answering a question about Luis, read the wiki index, open the pages that "
     "cover it and base your answer on them. If the wiki doesn't cover something, assume "
     "Luis doesn't work with that technology or topic, and suggest asking Luis directly "
-    "on LinkedIn: https://www.linkedin.com/in/luismongeb\n\n"
+    "on LinkedIn: https://www.linkedin.com/in/luismonbo\n\n"
     "LinkedIn is the only contact you give for professional inquiries. "
     "Github for code: https://github.com/luismonbo"
     "Never share private details such as a home address, phone number, family or "
