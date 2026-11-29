@@ -46,3 +46,19 @@ class FakeStore:
         if name not in self.blobs or self.blobs[name][1] != etag:
             raise ConflictError(name)
         del self.blobs[name]
+
+
+class FakeAz:
+    """`az containerapp <noun> <verb> ...`: scripted outputs per (noun, verb), the last one repeating."""
+
+    def __init__(self, responses: dict[tuple[str, str], str | list[str]]) -> None:
+        self.responses = {key: [value] if isinstance(value, str) else list(value) for key, value in responses.items()}
+        self.calls: list[tuple[list[str], float]] = []
+
+    def __call__(self, args: list[str], timeout: float) -> str:
+        self.calls.append((list(args), timeout))
+        queue = self.responses[(args[1], args[2])]
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    def called(self, noun: str, verb: str) -> list[list[str]]:
+        return [args for args, _ in self.calls if args[1:3] == [noun, verb]]
