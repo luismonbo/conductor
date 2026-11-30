@@ -56,6 +56,29 @@ at another database, such as a remote server with `sslmode=require`.
   visitor's question before searching. Each search makes one embedding call.
 - Without a terminal, `delete` needs `--yes`. Claude never passes it without the owner's OK.
 
+## `wiki.py`: the website's wiki
+
+Publishes the local `wiki/` folder (gitignored) to the Blob container the production app reads at
+startup. `config/targets/luismonbo-com.yaml` names the container; `--target` picks another file.
+
+| Command | Does |
+|---|---|
+| `uv run scripts/wiki.py check` | Checks the pages the way the app reads them: kebab-case `.md` paths, UTF-8, a title, at most 8,000 characters, no broken `[[links]]`, an `index.md`, no symlinks, no hidden characters (zero-width, direction-changing, invisible tags) (`--json`) |
+| `uv run scripts/wiki.py diff` | Compares with the container: new, changed, only in Blob (`--full` shows the text with hidden characters escaped, `--json`) |
+| `uv run scripts/wiki.py push` | Checks, shows the plan, asks, uploads, restarts the app's active revision and checks that the new replica logged `wiki loaded: N pages` (`--full`, `--delete`, `--no-restart`, `--yes`) |
+
+- Sign in with `az login`. Uploads need Storage Blob Data Contributor on the container, and the
+  restart a role that can restart the Container App.
+- Set `WIKI_PUSH_APP` and `WIKI_PUSH_RESOURCE_GROUP` in `.env`, or pass `--app` and
+  `--resource-group`. Only this script reads them.
+- Writes are conditional on the diff: a page that changed in Blob in the meantime stops the push
+  (run `diff` again). Blob names that aren't page paths are listed and never touched.
+- The app loads every `.md` blob, so `push` refuses (and `diff` exits 1) while the container holds
+  one that isn't a page path, or a page kept only in Blob that isn't UTF-8 or hides characters.
+  Remove the first by hand; `--delete` removes the second.
+- `push` asks on a terminal; without one it needs `--yes`. Claude never passes `--yes` or
+  `--delete` without the owner's OK.
+
 ## `eval/`: eval-dataset upkeep
 
 - `label_assist.py`: grade a retrieval pool for one case and append the case to a dataset.
