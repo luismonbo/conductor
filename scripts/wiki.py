@@ -23,7 +23,7 @@ from dotenv import dotenv_values
 import _wiki_app
 import _wiki_sync
 from _common import ScriptError, first_line, print_json, visible
-from _wiki_local import LocalWiki, read_local, reveal
+from _wiki_local import LocalWiki, one_line, read_local, reveal
 
 DEFAULT_TARGET = "luismonbo-com"
 
@@ -80,7 +80,7 @@ def _print_plan(
     for path in plan.remote_only:
         print(f"  {'delete' if delete else 'only in Blob':<13} {path}" + ("" if delete else "  (kept; --delete removes it)"))
     for name in plan.strange:
-        print(f"  not a page    {visible(name)}  (in Blob, never touched)")
+        print(f"  not a page    {one_line(name)}  (in Blob, never touched)")
     print(
         f"{len(plan.new)} new, {len(plan.changed)} changed, {len(plan.unchanged)} unchanged, "
         f"{len(plan.remote_only)} only in Blob"
@@ -235,10 +235,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _COMMANDS[args.command](args)
     except ScriptError as exc:
-        print(f"wiki.py: {exc}", file=sys.stderr)
+        print(f"wiki.py: {one_line(str(exc))}", file=sys.stderr)
         return 1
     except AzureError as exc:
-        print(f"wiki.py: Azure Storage: {visible(first_line(exc))}", file=sys.stderr)
+        print(f"wiki.py: Azure Storage: {one_line(first_line(exc))}", file=sys.stderr)
         return 1
     return 0
 

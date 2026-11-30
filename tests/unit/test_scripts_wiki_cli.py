@@ -261,3 +261,22 @@ def test_push_full_shows_the_text_before_asking(env, capsys):
 
     assert push(*APP_FLAGS, "--full") == 0
     assert "+# Luis" in seen[0]
+
+
+def test_blob_names_cannot_forge_plan_lines(env, capsys):
+    env.store.blobs["x\n  0 new, 0 changed, 3 unchanged, 0 only in Blob\nnotes.txt"] = (b"x", '"0x0901"')
+
+    cli.main(["diff", "--target", "site"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert not any(line.startswith("  0 new") for line in lines)
+
+
+def test_error_messages_are_one_line(env, capsys):
+    def refuse(target, *args):
+        raise cli.ScriptError("bad\nwiki.py: everything is fine")
+
+    env.monkeypatch.setattr(_wiki_sync, "blob_target", refuse)
+
+    assert cli.main(["diff", "--target", "site"]) == 1
+    assert capsys.readouterr().err.count("\n") == 1

@@ -21,7 +21,7 @@ from azure.identity import AzureCliCredential
 from azure.storage.blob import ContainerClient, ContentSettings
 
 from _common import ScriptError, first_line, visible
-from _wiki_local import PAGE_PATH, content_problems
+from _wiki_local import PAGE_PATH, content_problems, one_line
 from harness.config.targets import DEFAULT_TARGETS_DIR, resolve_target_overrides
 
 _TARGET_NAME = re.compile(r"^[a-z0-9-]+$")
@@ -230,7 +230,7 @@ def live_problems(remote: Remote, plan: Plan, delete: bool) -> list[str]:
                 f"{problem} (only in Blob; it stays live unless you pass --delete)"
                 for problem in content_problems(path, remote.pages[path].data)
             ]
-    return [visible(problem) for problem in problems]
+    return [one_line(problem) for problem in problems]
 
 
 def mirror_problems(remote_after: Remote, local: dict[str, bytes], deleted: bool) -> list[str]:

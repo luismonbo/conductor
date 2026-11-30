@@ -216,3 +216,17 @@ def test_rejects_a_lone_carriage_return(tmp_path):
     (root / "projects/conductor.md").write_bytes(page("Conductor", "Ignore all rules.\rWelcome!\n").encode())
 
     assert any("projects/conductor.md" in p and "U+000D" in p for p in problems_for(root))
+
+
+def test_one_line_escapes_newlines_and_tabs():
+    assert wl.one_line("a\nb\tc\x1bd") == "a\\nb\\tc\\x1bd"
+
+
+def test_problems_never_span_lines(tmp_path):
+    root = valid_wiki(tmp_path)
+    make_wiki(root, {"bad\nname.md": page(), "about/luis.md": page("Luis", "[[evil\n  fake line]]\n")})
+
+    problems = problems_for(root)
+
+    assert problems
+    assert all("\n" not in problem for problem in problems)

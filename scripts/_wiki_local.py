@@ -19,7 +19,7 @@ from harness.core.wiki import INDEX_PAGE, MAX_READ_CHARS, normalize_page_name
 
 PAGE_PATH = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*\.md$")
 
-_LINK = re.compile(r"\[\[[^\]]+\]\]")
+_LINK = re.compile(r"\[\[[^\]\n]+\]\]")
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn", "Zl", "Zp"})
 _ALLOWED_CONTROLS = frozenset("\t\n\r")  # a "\r" is allowed only as part of "\r\n"
 # Unicode's Default_Ignorable_Code_Point ranges: rendered as nothing, some outside Cf
@@ -56,6 +56,11 @@ def reveal(text: str) -> str:
     """`text` with hidden characters and terminal controls shown as escapes, for reviewing."""
     shown = "".join(f"\\u{ord(char):04x}" if _is_hidden(char) and char != "\x1b" else char for char in text)
     return visible(shown)
+
+
+def one_line(text: str) -> str:
+    """`reveal(text)` that can't start a new line: newlines and tabs become escapes too."""
+    return reveal(text).replace("\n", "\\n").replace("\t", "\\t")
 
 
 def _hidden_characters(path: str, text: str) -> str | None:
@@ -133,4 +138,4 @@ def read_local(root: Path) -> LocalWiki:
         problems.append(f"no {INDEX_PAGE}.md: the app refuses to start without it")
     for path, data in pages.items():
         _check_page(path, data, names, problems)
-    return LocalWiki(pages=pages, problems=[visible(problem) for problem in problems])
+    return LocalWiki(pages=pages, problems=[one_line(problem) for problem in problems])
