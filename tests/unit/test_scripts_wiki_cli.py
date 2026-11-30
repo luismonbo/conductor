@@ -248,3 +248,16 @@ def test_azure_errors_are_one_line(env, capsys):
     err = capsys.readouterr().err
     assert err.startswith("wiki.py: ")
     assert "more" not in err
+
+
+def test_push_full_shows_the_text_before_asking(env, capsys):
+    seen: list[str] = []
+
+    def answer(prompt: str) -> str:
+        seen.append(capsys.readouterr().out)
+        return "y"
+
+    env.monkeypatch.setattr("builtins.input", answer)
+
+    assert push(*APP_FLAGS, "--full") == 0
+    assert "+# Luis" in seen[0]

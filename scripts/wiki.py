@@ -173,7 +173,7 @@ def cmd_push(args: argparse.Namespace) -> None:
     with _wiki_sync.open_blob_store(target) as store:
         remote = _wiki_sync.read_remote(store, target)
         plan = _wiki_sync.make_plan(local.pages, remote)
-        _print_plan(target, plan, local, remote, delete=args.delete, full=False)
+        _print_plan(target, plan, local, remote, delete=args.delete, full=args.full)
         live = _wiki_sync.live_problems(remote, plan, args.delete)
         if live:
             for problem in live:
@@ -218,6 +218,7 @@ def _parser() -> argparse.ArgumentParser:
     diff.add_argument("--json", action="store_true")
     diff.add_argument("--full", action="store_true", help="show the text of new and changed pages")
     push = commands.add_parser("push", parents=[folder, target], help="upload, restart and verify")
+    push.add_argument("--full", action="store_true", help="show the text of new and changed pages before asking")
     push.add_argument("--delete", action="store_true", help="also delete pages that exist only in Blob")
     push.add_argument("--no-restart", action="store_true", help="upload only")
     push.add_argument("--yes", action="store_true", help="don't ask (Claude: only with the owner's OK)")
