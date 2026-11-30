@@ -93,7 +93,7 @@ def test_diff_lists_buckets_and_full_shows_escaped_text(env, capsys):
     env.store.blobs["gone.md"] = (b"x", '"0x0901"')
     env.store.blobs["Odd\x1b.md"] = (b"x", '"0x0902"')
 
-    assert cli.main(["diff", "--target", "site", "--full"]) == 0
+    assert cli.main(["diff", "--target", "site", "--full"]) == 1  # Odd\x1b.md is a live problem
 
     out = capsys.readouterr().out
     assert "\x1b" not in out
@@ -111,6 +111,14 @@ def test_diff_json(env, capsys):
     assert data["new"] == ["about/luis.md", "index.md", "projects/conductor.md"]
     assert data["remote_only"] == ["gone.md"]
     assert data["problems"] == []
+    assert data["live_problems"] == []
+
+
+def test_diff_exits_1_when_blob_has_a_markdown_blob_that_is_not_a_page(env, capsys):
+    env.store.blobs["Evil.md"] = (b"x", '"0x0901"')
+
+    assert cli.main(["diff", "--target", "site"]) == 1
+    assert "Evil.md" in capsys.readouterr().out
 
 
 def test_push_refuses_when_check_fails(env):
@@ -172,12 +180,39 @@ def test_push_deletes_only_with_delete(env):
     assert "gone.md" not in env.store.blobs
 
 
-def test_push_expects_every_markdown_blob_in_the_count(env):
-    env.store.blobs["Foo.md"] = (b"x", '"0x0901"')
+def test_push_refuses_a_markdown_blob_that_is_not_a_page(env, capsys):
+    env.store.blobs["Evil.md"] = ("hello\\U000e0041".encode().decode("unicode_escape").encode(), '"0x0901"')
+
+    assert push(*APP_FLAGS) == 1
+    assert "Evil.md" in capsys.readouterr().out
+    assert env.store.writes() == []
+    assert env.az.calls == []
+
+
+@pytest.mark.parametrize("data", [b"\xff", b"x\xe2\x80\x8by"])
+def test_push_refuses_a_kept_page_that_would_break_the_app_or_hide_text(env, data):
+    env.store.blobs["gone.md"] = (data, '"0x0901"')
+
+    assert push(*APP_FLAGS) == 1
+    assert env.store.writes() == []
+    assert env.az.calls == []
+
+
+def test_push_with_delete_removes_a_bad_kept_page(env):
+    env.store.blobs["gone.md"] = (b"\xff", '"0x0901"')
+
+    assert push(*APP_FLAGS, "--delete") == 0
+    assert "gone.md" not in env.store.blobs
+
+
+def test_push_says_which_pages_stay_live(env, capsys):
+    env.store.blobs["gone.md"] = (b"x", '"0x0901"')
     env.az.responses[("logs", "show")] = [loaded(4)]
 
     assert push(*APP_FLAGS) == 0
-    assert "Foo.md" in env.store.blobs
+    out = capsys.readouterr().out
+    assert "stay live" in out and "gone.md" in out
+    assert "Blob matches wiki/." not in out
 
 
 def test_push_fails_when_the_count_differs(env, capsys):

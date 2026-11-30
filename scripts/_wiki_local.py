@@ -79,17 +79,27 @@ def _candidates(root: Path, problems: list[str]) -> list[str]:
     return paths
 
 
-def _check_page(path: str, data: bytes, names: set[str], problems: list[str]) -> None:
+def content_problems(path: str, data: bytes) -> list[str]:
+    """Why the app mustn't serve these bytes: not UTF-8 (its load fails), a BOM, hidden text."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        problems.append(f"{path}: not UTF-8")
-        return
+        return [f"{path}: not UTF-8"]
+    problems: list[str] = []
     if text.startswith(_BOM):
         problems.append(f"{path}: starts with a byte order mark; save it as UTF-8 without BOM")
     hidden = _hidden_characters(path, text)
     if hidden:
         problems.append(hidden)
+    return problems
+
+
+def _check_page(path: str, data: bytes, names: set[str], problems: list[str]) -> None:
+    unsafe = content_problems(path, data)
+    problems.extend(unsafe)
+    if any(problem.endswith(": not UTF-8") for problem in unsafe):
+        return
+    text = data.decode("utf-8")
     name = page_name(path)
     parsed = parse_page(name, text)
     if parsed.title == name:

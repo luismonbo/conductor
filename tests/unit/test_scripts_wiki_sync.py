@@ -248,3 +248,21 @@ def test_azure_adapter_turns_azure_conflicts_into_conflict_errors(error):
         store.replace("a.md", b"x", '"e"')
     with pytest.raises(ws.ConflictError):
         store.delete("a.md", '"e"')
+
+
+def test_live_problems_refuses_markdown_blobs_that_are_not_pages():
+    remote = ws.read_remote(FakeStore({"Evil.md": b"x", "notes.txt": b"y"}), TARGET)
+    plan = ws.make_plan({}, remote)
+
+    problems = ws.live_problems(remote, plan, delete=True)
+
+    assert len(problems) == 1
+    assert "Evil.md" in problems[0] and "by hand" in problems[0]
+
+
+def test_live_problems_checks_pages_that_stay_live():
+    remote = ws.read_remote(FakeStore({"kept.md": b"\xff"}), TARGET)
+    plan = ws.make_plan({}, remote)
+
+    assert any("kept.md" in p and "not UTF-8" in p for p in ws.live_problems(remote, plan, delete=False))
+    assert ws.live_problems(remote, plan, delete=True) == []

@@ -21,7 +21,7 @@ from azure.identity import AzureCliCredential
 from azure.storage.blob import ContainerClient, ContentSettings
 
 from _common import ScriptError, first_line, visible
-from _wiki_local import PAGE_PATH
+from _wiki_local import PAGE_PATH, content_problems
 from harness.config.targets import DEFAULT_TARGETS_DIR, resolve_target_overrides
 
 _TARGET_NAME = re.compile(r"^[a-z0-9-]+$")
@@ -209,6 +209,28 @@ def apply_plan(
 
 def _bind(function: Callable[..., None], *args: Any) -> Callable[[], None]:
     return lambda: function(*args)
+
+
+def live_problems(remote: Remote, plan: Plan, delete: bool) -> list[str]:
+    """What the app would load after this push that nobody reviewed or that would break it.
+
+    The app loads every .md blob under the prefix, so one that isn't a page path blocks the push
+    until someone removes it by hand. Pages kept only in Blob stay live, so they must pass the
+    same content checks as local pages.
+    """
+    problems = [
+        f"{name}: in Blob, the app loads it as a page, but it isn't a page path; "
+        "delete it from the container by hand"
+        for name in remote.strange
+        if name.endswith(".md")
+    ]
+    if not delete:
+        for path in plan.remote_only:
+            problems += [
+                f"{problem} (only in Blob; it stays live unless you pass --delete)"
+                for problem in content_problems(path, remote.pages[path].data)
+            ]
+    return [visible(problem) for problem in problems]
 
 
 def mirror_problems(remote_after: Remote, local: dict[str, bytes], deleted: bool) -> list[str]:

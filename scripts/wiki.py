@@ -109,10 +109,12 @@ def cmd_diff(args: argparse.Namespace) -> None:
     with _wiki_sync.open_blob_store(target) as store:
         remote = _wiki_sync.read_remote(store, target)
     plan = _wiki_sync.make_plan(local.pages, remote)
+    live = _wiki_sync.live_problems(remote, plan, delete=False)
     if args.json:
         print_json(
             {
                 "problems": local.problems,
+                "live_problems": live,
                 "new": plan.new,
                 "changed": plan.changed,
                 "unchanged": len(plan.unchanged),
@@ -123,8 +125,10 @@ def cmd_diff(args: argparse.Namespace) -> None:
     else:
         _print_problems(local)
         _print_plan(target, plan, local, remote, delete=False, full=args.full)
-    if local.problems:
-        raise ScriptError(f"{len(local.problems)} problem(s) to fix before a push")
+        for problem in live:
+            print(f"  {problem}")
+    if local.problems or live:
+        raise ScriptError(f"{len(local.problems) + len(live)} problem(s) to fix before a push")
 
 
 def _confirm(args: argparse.Namespace, question: str) -> None:
@@ -170,6 +174,11 @@ def cmd_push(args: argparse.Namespace) -> None:
         remote = _wiki_sync.read_remote(store, target)
         plan = _wiki_sync.make_plan(local.pages, remote)
         _print_plan(target, plan, local, remote, delete=args.delete, full=False)
+        live = _wiki_sync.live_problems(remote, plan, args.delete)
+        if live:
+            for problem in live:
+                print(f"  {problem}")
+            raise ScriptError(f"{len(live)} problem(s) in Blob; nothing was published")
         deletions = plan.remote_only if args.delete else []
         if not plan.new and not plan.changed and not deletions:
             print("Blob already matches wiki/: nothing to publish.")
@@ -184,7 +193,11 @@ def cmd_push(args: argparse.Namespace) -> None:
     problems = _wiki_sync.mirror_problems(remote_after, local.pages, deleted=args.delete)
     if problems:
         raise ScriptError("Blob doesn't match wiki/ after the upload: " + "; ".join(problems))
-    print("Blob matches wiki/.")
+    kept = [] if args.delete else plan.remote_only
+    if kept:
+        print(f"Blob has wiki/'s pages; {len(kept)} page(s) only in Blob stay live: {', '.join(kept)}")
+    else:
+        print("Blob matches wiki/.")
     if ref is None:
         print("Not restarting (--no-restart): the app keeps the wiki it loaded at startup.")
         return

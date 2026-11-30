@@ -185,3 +185,15 @@ def test_problems_are_safe_to_print(tmp_path):
 
     assert found
     assert all("\x1b" not in p for p in found)
+
+
+@pytest.mark.parametrize(
+    "data,expected",
+    [(b"\xff", "not UTF-8"), (b"\xef\xbb\xbf---", "byte order mark"), (b"a\xe2\x80\x8bb", "U+200B")],
+)
+def test_content_problems_flags_unsafe_bytes(data, expected):
+    assert any(expected in problem for problem in wl.content_problems("a.md", data))
+
+
+def test_content_problems_accepts_clean_text():
+    assert wl.content_problems("a.md", "Costa Rica, café\r\n".encode()) == []
