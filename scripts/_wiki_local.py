@@ -20,8 +20,17 @@ from harness.core.wiki import INDEX_PAGE, MAX_READ_CHARS, normalize_page_name
 PAGE_PATH = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*\.md$")
 
 _LINK = re.compile(r"\[\[[^\]]+\]\]")
-_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn"})
-_ALLOWED_CONTROLS = frozenset("\t\n\r")
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn", "Zl", "Zp"})
+_ALLOWED_CONTROLS = frozenset("\t\n\r")  # a "\r" is allowed only as part of "\r\n"
+# Unicode's Default_Ignorable_Code_Point ranges: rendered as nothing, some outside Cf
+# (Hangul fillers, Mongolian variation selectors, the combining grapheme joiner).
+_DEFAULT_IGNORABLE = (
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160),
+    (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E),
+    (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
 _BOM = "\ufeff"
 
 
@@ -38,7 +47,7 @@ def page_name(path: str) -> str:
 
 def _is_hidden(char: str) -> bool:
     code = ord(char)
-    if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:  # variation selectors
+    if any(low <= code <= high for low, high in _DEFAULT_IGNORABLE):
         return True
     return unicodedata.category(char) in _HIDDEN_CATEGORIES and char not in _ALLOWED_CONTROLS
 
@@ -54,7 +63,8 @@ def _hidden_characters(path: str, text: str) -> str | None:
     for number, line in enumerate(text.split("\n"), start=1):
         if number == 1:
             line = line.removeprefix(_BOM)  # reported on its own
-        codes = sorted({ord(char) for char in line if _is_hidden(char)})
+        line = line.removesuffix("\r")  # the "\r" of a "\r\n" line ending
+        codes = sorted({ord(char) for char in line if _is_hidden(char) or char == "\r"})
         if codes:
             shown = ", ".join(f"U+{code:04X}" for code in codes)
             return f"{path}: line {number}: hidden character(s) {shown}"
