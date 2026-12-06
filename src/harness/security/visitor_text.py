@@ -8,7 +8,7 @@ writes or translates them.
 All five use the informal register (tú / tu / du / tu), as the website prompt
 does. French puts a no-break space (U+00A0) before "?". {max_chars} is filled
 in plain digits ("2000"). "Not shareable" names the site owner directly: the
-owner chose that over a setting (docs/superpowers/specs/2026-11-13-refusal-messages-design.md).
+owner chose that over a setting.
 """
 from __future__ import annotations
 

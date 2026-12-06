@@ -1,6 +1,5 @@
 """Per-section chunking that respects document structure, splitting oversized
-sections with overlap. See the "Chunking" section of
-docs/superpowers/specs/2026-07-25-rag-ingestion-retrieval-design.md."""
+sections with overlap."""
 
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ class StructureAwareChunker:
         self._overlap_words = overlap_words
         # Safety net, not the primary size control: word-count splitting
         # assumes normal whitespace. Text with few/no spaces (a real pdfminer
-        # extraction failure mode, not just theoretical — see docs/devlog/010)
+        # extraction failure mode, not just theoretical)
         # undercounts "words" and can slip an oversized piece past the
         # word-based split. 6000 stays comfortably under Milvus's 8192
         # VARCHAR max_length for the text field (milvus_store.py); pgvector

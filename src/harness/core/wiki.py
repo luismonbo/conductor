@@ -3,7 +3,6 @@
 A page's name is its path inside the wiki without `.md` (`concepts/generators`):
 the name the wiki's own [[...]] links use. A name the model sends is only ever a
 key in this mapping, never a file path, so no name can reach the filesystem.
-See docs/superpowers/specs/2026-10-13-wiki-search-design.md.
 """
 from __future__ import annotations
 

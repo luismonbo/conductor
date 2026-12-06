@@ -2,7 +2,7 @@
 
 The website agent answers in these five and in English otherwise (its prompt says
 so), and the guard picks one of them for every sentence the API gives a visitor
-instead of an answer. See docs/superpowers/specs/2026-11-13-refusal-messages-design.md.
+instead of an answer.
 """
 from __future__ import annotations
 

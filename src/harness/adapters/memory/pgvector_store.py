@@ -25,7 +25,7 @@ Embedder = Callable[[str], Awaitable[list[float]]]
 
 _NOT_IMPLEMENTED = (
     "PgVectorLongTerm is a Phase-5 skeleton; the pgvector backend is not yet "
-    "implemented. Track it in docs/superpowers and keep HARNESS_MEMORY_BACKEND=in_memory."
+    "implemented. Keep HARNESS_MEMORY_BACKEND=in_memory."
 )
 
 

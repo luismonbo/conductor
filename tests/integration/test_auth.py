@@ -1,7 +1,4 @@
-"""Integration tests for shared-API-key auth.
-
-docs/superpowers/specs/2026-08-28-authentication-design.md
-"""
+"""Integration tests for shared-API-key auth."""
 from __future__ import annotations
 
 import httpx2

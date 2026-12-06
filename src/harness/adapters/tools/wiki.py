@@ -2,7 +2,7 @@
 
 The page name the model sends is only a key in the in-memory Wiki, never a
 path. Results carry page titles and text, which are public, and no path or
-URL. See docs/superpowers/specs/2026-10-13-wiki-search-design.md.
+URL.
 """
 from __future__ import annotations
 

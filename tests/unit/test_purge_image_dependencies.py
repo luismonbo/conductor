@@ -1,8 +1,7 @@
 """The purge job's image installs pyproject's `purge` dependency group minus the packages
 the Dockerfile's `purge-builder` stage leaves out, and that must be exactly what a pass
 imports: every one of them, or the job fails in production rather than here, and
-nothing else, so the image stays as small as it can. Design:
-docs/superpowers/specs/2026-10-14-retention-purge-design.md §8.3.
+nothing else, so the image stays as small as it can.
 """
 from __future__ import annotations
 

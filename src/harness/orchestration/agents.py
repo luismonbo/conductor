@@ -3,8 +3,7 @@
 An agent is a folder harness/agents/<name>/ whose agent.py defines AGENT, an
 AgentDefinition. Loading by name means there is no registry to edit, a
 gitignored (private) agent folder loads exactly like a committed one, and only
-the agents a deployment names are ever imported. See
-docs/superpowers/specs/2026-10-08-agent-architecture-design.md.
+the agents a deployment names are ever imported.
 """
 from __future__ import annotations
 

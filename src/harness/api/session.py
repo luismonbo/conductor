@@ -2,7 +2,7 @@
 
 Signing prevents forging a *valid-looking* id. A 256-bit random token is
 already unforgeable, and an invented id matches zero rows, so signing buys
-nothing here. See docs/superpowers/specs/2026-09-19-visitor-scoped-threads-design.md.
+nothing here.
 
 The cookie is the only thing protecting a visitor's thread history, so it is
 HttpOnly (out of reach of page script) and, by default, Secure: never sent over

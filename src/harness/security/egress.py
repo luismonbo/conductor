@@ -6,7 +6,6 @@ failed run (error_event). Deny by default: an exception never becomes browser
 text, tool arguments and results reach a browser only where the deployment
 allows them (show_tool_details), and an event type this module does not know
 is dropped. #8 adds its sub-agent rule to to_browser.
-See docs/superpowers/specs/2026-10-13-egress-hardening-design.md.
 """
 from __future__ import annotations
 

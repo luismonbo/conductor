@@ -63,7 +63,7 @@ def test_table_kind_is_carried_from_section_to_chunk():
 
 def test_section_with_no_whitespace_is_split_by_char_length():
     # Simulates a pdfminer extraction failure where words run together with no
-    # spaces (see docs/devlog/010) — word-count splitting alone can't catch
+    # spaces — word-count splitting alone can't catch
     # this, since len(text.split()) stays tiny (or 1) no matter how long the
     # text actually is. The char cap is the safety net.
     glued_text = "word" * 3000  # 12000 chars, but a single "word" per .split()

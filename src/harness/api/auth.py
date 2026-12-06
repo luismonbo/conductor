@@ -1,5 +1,5 @@
 """Shared-API-key authentication — one FastAPI dependency gating every
-non-exempt route. See docs/superpowers/specs/2026-08-28-authentication-design.md.
+non-exempt route.
 
 Re-reads get_settings() per call, same pattern as rate_limit.py's
 strict_limit()/default_limit(), so HARNESS_API_KEY changes (including the

@@ -292,7 +292,7 @@ async def test_a_check_score_that_is_not_a_probability_refuses(score):
 
 
 async def test_a_language_question_left_out_counts_as_zero_while_the_checks_decide():
-    # A review gap (devlog 040): no test pinned a language the classifier left out.
+    # A review gap: no test pinned a language the classifier left out.
     decision = await _guard(
         _PartialClassifier({"first": 0.9, "second": 0.1, "language_it": 0.95})
     ).screen(_ctx())

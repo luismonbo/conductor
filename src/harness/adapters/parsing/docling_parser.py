@@ -3,9 +3,8 @@ onnxruntime crash on macOS). Walks Docling's structured document to preserve
 real heading levels + tables, and emits the JSON section schema DoclingNormalizer
 consumes. Verified against docling==2.123.1 by capturing a real export_to_dict()
 payload (tests/fixtures/docling_attention.json, from data/raw/papers/
-attention-is-all-you-need.pdf) in the Task 9 ingest container run and correcting
-_sections_from_docling_dict's mapping against it — see task-9-report.md for what
-the original best-effort mapping got wrong and why."""
+attention-is-all-you-need.pdf) in an ingest container run and correcting
+_sections_from_docling_dict's mapping against it."""
 
 from __future__ import annotations
 

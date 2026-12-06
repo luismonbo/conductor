@@ -3,7 +3,6 @@
 An agent is a folder src/harness/agents/<name>/ whose agent.py defines AGENT,
 an AgentDefinition. orchestration.agents.load_agent imports it by name, and
 orchestration.build compiles it on the shared loop (orchestration/loop.py).
-See docs/superpowers/specs/2026-10-08-agent-architecture-design.md.
 """
 from __future__ import annotations
 

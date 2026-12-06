@@ -1,8 +1,7 @@
 """The Postgres connection pool the checkpointer and the run store share.
 
 Every setting suits a remote Postgres reached through Azure's outbound NAT: Neon
-in production, and any stock Postgres the same way. See
-docs/superpowers/specs/2026-10-15-production-storage-neon-design.md, §4.2.
+in production, and any stock Postgres the same way.
 """
 from __future__ import annotations
 

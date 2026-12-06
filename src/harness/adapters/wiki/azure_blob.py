@@ -3,7 +3,7 @@
 azure-storage-blob's ContainerClient signs in with DefaultAzureCredential: a
 Container App with its managed identity, holding Storage Blob Data Reader on the
 container; a developer with `az login`. The SDK is imported only in load(), so
-nothing else pays for it. See docs/superpowers/specs/2026-10-13-wiki-search-design.md.
+nothing else pays for it.
 """
 from __future__ import annotations
 

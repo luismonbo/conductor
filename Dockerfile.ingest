@@ -42,7 +42,7 @@ FROM python:3.13-slim-trixie AS runtime
 # image without waiting on a new python:3.13-slim-trixie release (see
 # `docker scout cves`, same rationale as the api Dockerfile).
 # Runtime libs, proven against docling==2.123.1 by an earlier container probe
-# (do not add/remove without re-verifying — see task-9-report.md):
+# (do not add/remove without re-verifying):
 #   libgomp1       - onnxruntime dlopens it at import time (TableFormer, OCR)
 #   libgl1/libglib2.0-0/libxcb1/libsm6/libxext6/libxrender1
 #                  - OpenCV's runtime deps (docling's TableFormer pipeline)

@@ -3,7 +3,7 @@
 Settings are read fresh on every call (not frozen at import) so that
 HARNESS_RATE_LIMIT_* env var changes -- including the ones test fixtures set
 via monkeypatch after this module has already been imported once -- take
-effect immediately. See docs/superpowers/specs/2026-08-27-rate-limiting-design.md.
+effect immediately.
 """
 from __future__ import annotations
 

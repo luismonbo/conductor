@@ -1,7 +1,4 @@
-"""The rate limiter's key: the visitor IP a key-injecting proxy vouches for, else the socket address.
-
-docs/superpowers/specs/2026-10-18-production-proxy-design.md (section 7)
-"""
+"""The rate limiter's key: the visitor IP a key-injecting proxy vouches for, else the socket address."""
 from __future__ import annotations
 
 import inspect
