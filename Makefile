@@ -1,4 +1,4 @@
-.PHONY: up down infra api web dev test init-dbs logs ingest purge
+.PHONY: up down infra api web test init-dbs logs ingest purge
 
 # Bring up infra (postgres, litellm) and print next steps.
 up:
