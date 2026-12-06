@@ -114,8 +114,7 @@ async def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONR
     slowapi's own default body shape.
 
     Retry-After is hardcoded to 60s: both configured tiers (rate_limit_strict,
-    rate_limit_default) are per-minute by design -- see
-    docs/superpowers/specs/2026-08-27-rate-limiting-design.md. Revisit if a
+    rate_limit_default) are per-minute by design. Revisit if a
     non-minute granularity is ever introduced.
 
     Logs that a limit tripped, with the route and the limit but never the limiter
@@ -146,7 +145,7 @@ _running: dict[str, tuple[str, asyncio.Task | None]] = {}
 # silently redirect requests to a different deployment under the same
 # credentials. Allowlist, not denylist, so a future direct-credentialed
 # backend is safe (ignored) by default rather than needing to remember to
-# add it here. See docs/devlog/010.
+# add it here.
 _MODEL_OVERRIDE_SAFE_BACKENDS = {"openai_compatible", "fake"}
 
 async def _get_run_store() -> RunStore:

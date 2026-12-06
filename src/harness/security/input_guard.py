@@ -1,7 +1,6 @@
 """Input guard policy: fixed limits, then the classifier, then thresholds.
 
-Runs at the API boundary, before the agent ever sees the message (see
-docs/superpowers/specs/2026-09-27-input-guard-design.md). It does no I/O of
+Runs at the API boundary, before the agent ever sees the message. It does no I/O of
 its own besides the classifier call: the API layer gathers everything else
 into a GuardContext.
 

@@ -45,7 +45,7 @@ evaluation/reports/
 # The local wiki: production reads its pages from Azure Blob, not the image.
 /wiki/
 
-# Local working context, not shipped (see CLAUDE.md)
+# Local working context, not shipped
 docs/
 .claude/
 CLAUDE.md

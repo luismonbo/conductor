@@ -1,7 +1,6 @@
 """Dispatches normalization by which parser produced the ParsedContent: docling
 output (structured JSON) goes to DoclingNormalizer, everything else (markdown
-text, markitdown's markdown-ish rendering) goes to MarkdownNormalizer. See
-"Parser routing" in docs/superpowers/specs/2026-07-25-rag-ingestion-retrieval-design.md."""
+text, markitdown's markdown-ish rendering) goes to MarkdownNormalizer."""
 
 from __future__ import annotations
 

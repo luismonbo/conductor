@@ -95,8 +95,7 @@ class Settings(BaseSettings):
 
     # Wiki: the website agent's knowledge, loaded into memory at startup. One
     # source: a local folder, or a private Azure Blob container read with
-    # DefaultAzureCredential (the Container App's managed identity). See
-    # docs/superpowers/specs/2026-10-13-wiki-search-design.md.
+    # DefaultAzureCredential (the Container App's managed identity).
     wiki_dir: str = ""
     wiki_blob_account_url: str = ""  # e.g. https://<account>.blob.core.windows.net
     wiki_blob_container: str = ""
@@ -119,28 +118,27 @@ class Settings(BaseSettings):
     # Long-term memory is a single shared store with no per-visitor partition,
     # so remember/recall must stay off on any public deployment. Default-safe;
     # a single-operator deployment opts in via its target file or
-    # HARNESS_MEMORY_TOOLS_ENABLED=true. See
-    # docs/superpowers/specs/2026-09-19-visitor-scoped-threads-design.md.
+    # HARNESS_MEMORY_TOOLS_ENABLED=true.
     memory_tools_enabled: bool = False
 
     # Tool arguments and results reach a browser (the SSE stream and
     # GET /threads/{id}) only when true; off, a browser gets each tool's name
     # only. Default-safe for a public site; the owner's own UI turns it on. See
-    # security/egress.py and docs/superpowers/specs/2026-10-13-egress-hardening-design.md.
+    # security/egress.py.
     show_tool_details: bool = False
 
     # Level of the harness's own log lines (harness.*); every other library
     # stays at WARNING. See observability/logging_setup.py.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
-    # Rate limiting — see docs/superpowers/specs/2026-08-27-rate-limiting-design.md.
+    # Rate limiting.
     # Strict tier covers the LLM-invoking endpoints (the cost driver if abused);
     # default tier covers everything else except /health, which is never limited.
     rate_limit_enabled: bool = True
     rate_limit_strict: str = "15/minute"
     rate_limit_default: str = "60/minute"
 
-    # Authentication — see docs/superpowers/specs/2026-08-28-authentication-design.md.
+    # Authentication.
     # A single shared key gates every route except /health (and FastAPI's own
     # /docs, /openapi.json, /redoc).
     auth_enabled: bool = True
@@ -158,11 +156,10 @@ class Settings(BaseSettings):
 
     # Days a conversation is kept after its last message. 0 keeps everything (the
     # guard limits' "off at 0" convention); otherwise harness.cli.purge deletes
-    # older ones (docs/superpowers/specs/2026-10-14-retention-purge-design.md). The
-    # public site's target sets 30, as its privacy page says.
+    # older ones. The public site's target sets 30, as its privacy page says.
     retention_days: int = Field(default=0, ge=0)
 
-    # Input guard (SL-2) — see docs/superpowers/specs/2026-09-27-input-guard-design.md.
+    # Input guard (SL-2).
     # input_guard_enabled gates only the Microsoft-Decision-1 checks and fails
     # closed without an Azure endpoint (validator below). The checks run on the
     # Foundry resource azure_endpoint names, with the LLM's credentials

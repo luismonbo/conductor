@@ -1,6 +1,5 @@
 """Passthrough Parser for native markdown files: no conversion needed, the
-file text already is the pipeline's working format. See "Parser routing" in
-docs/superpowers/specs/2026-07-25-rag-ingestion-retrieval-design.md."""
+file text already is the pipeline's working format."""
 
 from __future__ import annotations
 

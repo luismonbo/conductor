@@ -26,7 +26,7 @@ async def test_model_field_ignored_for_azure_backend(client_with_fake_azure_back
     # deployment name under the same credentials -- unlike openai_compatible
     # (routes per-model through a proxy, by design) or fake (records the
     # value but never calls anything real), azure has no safe destination
-    # for a name it wasn't configured with. See docs/devlog/010.
+    # for a name it wasn't configured with.
     client, fake = client_with_fake_azure_backend
     resp = await client.post(
         "/chat/stream", json={"message": "hi", "model": "some-other-deployment"}

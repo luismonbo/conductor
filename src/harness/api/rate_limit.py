@@ -14,8 +14,7 @@ header to the real visitor's address; without it every visitor on Azure Containe
 Apps would share one bucket, because the connection's address there is the
 platform's ingress proxy. A proxy that injects the key must own the header: set
 it, or strip it as the dev-server proxies do (behind them the key is the address
-uvicorn sees). See docs/superpowers/specs/2026-08-27-rate-limiting-design.md
-and docs/superpowers/specs/2026-10-18-production-proxy-design.md.
+uvicorn sees).
 """
 from __future__ import annotations
 

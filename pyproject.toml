@@ -1,6 +1,6 @@
 [project]
 name = "agent-harness"
-version = "0.2.0"
+version = "0.2.1"
 description = "Production AI agent harness with swappable model/memory backends"
 requires-python = ">=3.13"
 license = "Apache-2.0"
@@ -37,7 +37,7 @@ dependencies = [
 # this project's own pyproject.toml — a purely transitive requirement (as
 # docling->torch would otherwise be) silently ignores the source pin and
 # resolves the default PyPI wheel (which drags in ~2GB of CUDA packages on
-# Linux). Verified empirically: see task-9-report.md.
+# Linux). Verified empirically.
 docling = ["docling>=2.123,<3", "torch", "torchvision"]
 
 [tool.uv]
@@ -56,7 +56,7 @@ constraint-dependencies = [
 [tool.uv.sources]
 # CPU-only torch/torchvision: docling's PDF pipeline never needs CUDA, and the
 # default GPU wheels add ~2GB to the ingest image for nothing. Secondary
-# optimization only — see Dockerfile.ingest / task-9-report.md if this needs
+# optimization only — see Dockerfile.ingest if this needs
 # to fall back to the default index for a given build architecture.
 torch = [{ index = "pytorch-cpu" }]
 torchvision = [{ index = "pytorch-cpu" }]
@@ -102,11 +102,10 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "ruff>=0.15.15",
 ]
-# The retention job's image installs only this group (the Dockerfile's `purge` stage;
-# docs/superpowers/specs/2026-10-14-retention-purge-design.md §8.3), so it stays a
-# fraction of the app's. uv.lock resolves it with everything else: the same versions
-# as the app. tests/unit/test_purge_image_dependencies.py fails if a pass imports a
-# package outside it.
+# The retention job's image installs only this group (the Dockerfile's `purge` stage),
+# so it stays a fraction of the app's. uv.lock resolves it with everything else: the
+# same versions as the app. tests/unit/test_purge_image_dependencies.py fails if a pass
+# imports a package outside it.
 purge = [
     "pydantic-settings",
     "python-dotenv>=1.2.2",

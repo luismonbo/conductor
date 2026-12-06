@@ -2,8 +2,7 @@
 
 open_storage opens both for HARNESS_CHECKPOINTER and creates every table they
 need, so the API never serves before its tables exist, and Storage.aclose()
-closes every connection it opened. See
-docs/superpowers/specs/2026-10-15-production-storage-neon-design.md, §4.1.
+closes every connection it opened.
 
 backend    checkpointer         run store
 memory     MemorySaver          SqliteRunStore on an in-process :memory: database

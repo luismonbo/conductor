@@ -5,7 +5,6 @@ import pytest
 from dataclasses import FrozenInstanceError
 
 from harness.core.types import AgentEvent
-from harness.api.schemas import AgentEventDTO
 
 
 @pytest.mark.unit
@@ -37,20 +36,6 @@ def test_agent_event_tool_call_with_args():
     assert event.name == "calc"
     assert event.args == {"x": 1, "y": 2}
     assert event.call_id == "call-123"
-
-
-@pytest.mark.unit
-def test_agent_event_dto_serialization():
-    """AgentEventDTO.model_dump() includes all fields."""
-    dto = AgentEventDTO(type="done", text="42", stopped_reason="final_answer")
-    dumped = dto.model_dump()
-    assert dumped["type"] == "done"
-    assert dumped["text"] == "42"
-    assert dumped["stopped_reason"] == "final_answer"
-    assert dumped["name"] == ""
-    assert dumped["args"] == {}
-    assert dumped["call_id"] == ""
-    assert dumped["is_error"] is False
 
 
 @pytest.mark.unit

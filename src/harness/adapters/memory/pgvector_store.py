@@ -1,7 +1,7 @@
 """pgvector-backed LongTermMemory — Phase 5 target (skeleton, not yet implemented).
 
 Replaces the retired Qdrant stub. Long-term memory will live in the SAME Postgres
-as the LangGraph checkpointer (spec D9): one datastore, one managed service in the
+as the LangGraph checkpointer: one datastore, one managed service in the
 cloud (`PostgresSaver` tables + a pgvector table coexist). Kept behind the
 `LongTermMemory` Protocol, so selecting it stays a config change, not a rewrite.
 
@@ -13,7 +13,7 @@ Status: SKELETON. The real implementation (psycopg3 + pgvector, schema bootstrap
 cosine-distance search) and its docker-Postgres contract test land in Phase 5
 (see tests/contract/test_long_term_memory.py). Until then `build.py` raises
 NotImplementedError for the `pgvector` backend and the default stays in_memory.
-Intended dependency: the `pgvector` extra (`uv sync --extra pgvector`).
+Needs no extra: `pgvector` and `psycopg` are base dependencies.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ Embedder = Callable[[str], Awaitable[list[float]]]
 
 _NOT_IMPLEMENTED = (
     "PgVectorLongTerm is a Phase-5 skeleton; the pgvector backend is not yet "
-    "implemented. Track it in docs/superpowers and keep HARNESS_MEMORY_BACKEND=in_memory."
+    "implemented. Keep HARNESS_MEMORY_BACKEND=in_memory."
 )
 
 

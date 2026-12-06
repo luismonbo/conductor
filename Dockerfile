@@ -33,8 +33,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # zstandard alone 22 MB, plus five small ones. --no-install-package leaves those 16
 # out, so the venv holds the 22 packages a pass loads: about 50 MB, against 84 MB with
 # the 16 and the app's ~700 MB. tests/unit/test_purge_image_dependencies.py checks the
-# image gets every package a pass imports and nothing else. Design:
-# docs/superpowers/specs/2026-10-14-retention-purge-design.md §8.3.
+# image gets every package a pass imports and nothing else.
 FROM python:3.13-slim-trixie AS purge-builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /uvx /bin/

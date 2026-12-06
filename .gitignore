@@ -1,4 +1,4 @@
-# Local working context — intentionally NOT committed (see CLAUDE.md)
+# Local working context — intentionally NOT committed
 .claude/
 docs/
 CLAUDE.md
@@ -69,13 +69,19 @@ data/*.db
 
 # Logs
 *.log
+logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# Frontend (Node / Vite) — lands in Phase 4
-node_modules/
-frontend/dist/
-frontend/.vite/
+# Frontend (Node / Vite)
+node_modules
 .vite/
 *.tsbuildinfo
+dist-ssr
+*.local
 
 # Agent skills installed into frontend/ by the skills CLI: third-party copies, reinstallable
 # from frontend/skills-lock.json.
@@ -85,27 +91,6 @@ frontend/.vite/
 .DS_Store
 .idea/
 .vscode/
-
-# Frontend
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
 *.suo
 *.ntvs*
 *.njsproj

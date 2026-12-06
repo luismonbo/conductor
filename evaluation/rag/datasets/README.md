@@ -41,5 +41,4 @@ retrieval failure that never happened.
 Superseded entirely by `papers_v2.json` (schema v2: graded 0-3 relevance replaces a binary label
 list, plus `provenance`, `suites`, `excluded_from`, and the corpus fingerprint above).
 `papers_v1.json`'s labels were invalidated by the `feat/rag-ingestion-v2` re-chunking and were
-never re-verified — see `docs/devlog/019-eval-retrieval-instruments.md` for the full rationale
-for rebuilding rather than migrating.
+never re-verified, so `papers_v2.json` was rebuilt rather than migrated from it.

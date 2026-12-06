@@ -96,8 +96,7 @@ class RunStore(Protocol):
         """
         ...
 
-    # Retention (docs/superpowers/specs/2026-10-14-retention-purge-design.md). A
-    # thread's latest activity is the newest of its runs.started_at and
+    # Retention. A thread's latest activity is the newest of its runs.started_at and
     # guard_decisions.created_at: a blocked follow-up still means the visitor was
     # there. All four raise on failure, and ValueError on a `cutoff` with no time zone.
 

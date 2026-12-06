@@ -12,7 +12,7 @@ where this file's importorskip("docling") raises before the name is claimed,
 but fatally in the ingest container, where docling *is* installed: the
 successful import claims 'test_docling_parser' first (or second), and
 collecting the other file then raises "import file mismatch" and aborts the
-entire pytest session. See task-9-report.md, fix round 1.
+entire pytest session.
 """
 
 from __future__ import annotations

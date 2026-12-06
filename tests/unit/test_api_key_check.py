@@ -1,7 +1,4 @@
-"""The shared-key check that require_api_key and the rate limiter's key function both use.
-
-docs/superpowers/specs/2026-10-18-production-proxy-design.md (section 7)
-"""
+"""The shared-key check that require_api_key and the rate limiter's key function both use."""
 from __future__ import annotations
 
 import pytest

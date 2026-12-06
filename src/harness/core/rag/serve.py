@@ -3,8 +3,7 @@ primitive, RagPipeline composes it with generation. Kept separate on purpose
 — Phase 3's future agent-facing tool calls Retriever.retrieve() alone and
 hands the agent raw chunks, the same way RecallTool returns raw memory hits
 today, so the agent can assess sufficiency and re-retrieve rather than
-reasoning over a pre-baked answer. See "Serving pipeline" in
-docs/superpowers/specs/2026-07-25-rag-ingestion-retrieval-design.md."""
+reasoning over a pre-baked answer."""
 from __future__ import annotations
 
 from dataclasses import dataclass

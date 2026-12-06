@@ -1,9 +1,9 @@
 """Fixture-based mapping tests for _sections_from_docling_dict, run against a
 real captured docling export_to_dict() payload (tests/fixtures/
 docling_attention.json — docling==2.123.1 on data/raw/papers/
-attention-is-all-you-need.pdf, captured in the Task 9 ingest container; see
-task-9-report.md). Docling-free: only exercises the pure dict->dict transform,
-so this runs on the host like any other unit test."""
+attention-is-all-you-need.pdf, captured in an ingest container). Docling-free: only
+exercises the pure dict->dict transform, so this runs on the host like any other unit
+test."""
 
 from __future__ import annotations
 

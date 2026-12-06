@@ -112,7 +112,7 @@ async def test_a_limit_refusal_keeps_the_language_when_another_language_answer_i
 
 
 async def test_a_limit_refusal_sends_the_language_questions_alone_through_the_real_adapter():
-    # A review gap (devlog 040): no test sent this request through the real adapter.
+    # A review gap: no test sent this request through the real adapter.
     message = "Das ist viel zu lang. " * 30  # 660 characters
     answers = {
         "language_es": _p(0.01), "language_it": _p(0.01), "language_fr": _p(0.01),
