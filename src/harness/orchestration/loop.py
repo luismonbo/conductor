@@ -27,13 +27,14 @@ compiles it here.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from itertools import takewhile
 from typing import Annotated, Any, NotRequired
-import operator
 
 from typing_extensions import TypedDict
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.channels.delta import DeltaChannel
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt
 
@@ -46,8 +47,33 @@ from harness.observability.token_accumulator import estimate_tokens
 from harness.security.visitor_text import configured_language, visitor_text
 
 
+# `messages` is a DeltaChannel: a checkpoint step stores only the messages it appended,
+# and LangGraph rebuilds the list from them, saving the whole list again every
+# MESSAGES_SNAPSHOT_EVERY updates. An `operator.add` channel saved the whole list at
+# every step, so a thread's checkpoints grew with the square of its length. The
+# frequency is set here because LangGraph's default changed (1000 to 100 in 1.2.18).
+MESSAGES_SNAPSHOT_EVERY = 100
+
+
+def append_messages(
+    state: list[Message], writes: Sequence[list[Message]]
+) -> list[Message]:
+    """`state` with every batch in `writes` appended, in order, as a new list.
+
+    LangGraph replays stored batches grouped as it likes, so appending them one by one or
+    all at once must give the same list.
+    """
+    merged = list(state)
+    for batch in writes:
+        merged.extend(batch)
+    return merged
+
+
 class GraphState(TypedDict):
-    messages: Annotated[list[Message], operator.add]  # append-only reducer
+    messages: Annotated[
+        list[Message],
+        DeltaChannel(append_messages, snapshot_frequency=MESSAGES_SNAPSHOT_EVERY),
+    ]
     iteration: int
     max_iterations: int
     decision: NotRequired[dict | None]  # the answer to this turn's latest review
