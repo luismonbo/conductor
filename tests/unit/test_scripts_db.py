@@ -30,7 +30,7 @@ from harness.core.tools.registry import ToolRegistry
 from harness.core.types import LLMResponse, Message, Role, ToolCall
 from harness.observability.run_store import RunStore
 from harness.observability.token_accumulator import TokenAccumulator
-from harness.orchestration.loop import build_graph
+from harness.orchestration.loop import MESSAGES_SNAPSHOT_EVERY, build_graph
 from harness.orchestration.storage import open_storage
 from tests.conftest import postgres_schema
 
@@ -54,6 +54,14 @@ _GUARD_TIMES = {
 }
 
 
+class _GatedCalculator(CalculatorTool):
+    """A calculator whose calls wait for approval, so a thread can stop on one."""
+
+    @property
+    def requires_approval(self) -> bool:
+        return True
+
+
 def _calculator_call(call_id: str) -> LLMResponse:
     call = ToolCall(id=call_id, name="calculator", arguments={"expression": "2+2"})
     return LLMResponse(text="", tool_calls=(call,))
@@ -64,9 +72,10 @@ async def _converse(
     thread_id: str,
     questions: list[str],
     replies: list[LLMResponse],
+    calculator: CalculatorTool | None = None,
 ) -> None:
     registry = ToolRegistry()
-    registry.register(CalculatorTool())
+    registry.register(calculator or CalculatorTool())
     graph = build_graph(
         llm=FakeLLMClient(replies),
         checkpointer=checkpointer,
@@ -417,6 +426,96 @@ def test_no_tools_hides_tool_traffic(settings, capsys):
     _, out, _ = run(capsys, "thread", "aaaa1", "--no-tools")
     assert "→" not in out and "←" not in out
     assert "Assistant: Still 4." in out
+
+
+LONG = "aaaa4444-0000-4000-8000-000000000004"  # its length is the test's to choose
+
+
+async def _build_long(settings: Settings, turns: int) -> None:
+    storage = await open_storage(settings)
+    try:
+        await _converse(
+            storage.checkpointer,
+            LONG,
+            [f"question {i}" for i in range(turns)],
+            [LLMResponse(text=f"answer {i}") for i in range(turns)],
+        )
+    finally:
+        await storage.aclose()
+
+
+async def _build_stopped_at_a_snapshot(settings: Settings, turns: int) -> None:
+    """LONG, `turns` questions long, its last one waiting for a tool call's approval.
+
+    A finished turn ends with one more checkpoint, so the last checkpoint holds the whole
+    list only when a thread stops mid-turn, as here when the gate is the 100th update.
+    """
+    storage = await open_storage(settings)
+    try:
+        replies = [LLMResponse(text=f"answer {i}") for i in range(turns - 1)]
+        replies.append(_calculator_call("call-gate"))
+        await _converse(
+            storage.checkpointer,
+            LONG,
+            [f"question {i}" for i in range(turns)],
+            replies,
+            calculator=_GatedCalculator(),
+        )
+        config = {"configurable": {"thread_id": LONG}}
+        last = await storage.checkpointer.aget_tuple(config)
+        assert "messages" in last.checkpoint["channel_values"], "not at a snapshot"
+    finally:
+        await storage.aclose()
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def write_long_thread(request, tmp_path, monkeypatch):
+    """`write(turns)`: LONG, that many turns long, written as the API writes it, with
+    db.py pointed at it. `build` writes it some other way."""
+
+    def write(turns: int, build=_build_long) -> None:
+        if request.param == "sqlite":
+            url = str(tmp_path / "long.sqlite")
+        else:
+            url = request.getfixturevalue("postgres_dsn")  # skips without Postgres
+        asyncio.run(build(_storage_settings(request.param, url), turns))
+        _use_settings(monkeypatch, checkpointer=request.param, checkpointer_url=url)
+
+    return write
+
+
+@pytest.mark.parametrize(
+    "turns", [3, MESSAGES_SNAPSHOT_EVERY // 2, MESSAGES_SNAPSHOT_EVERY // 2 + 1]
+)
+def test_a_thread_is_read_whole_before_at_and_after_a_snapshot(
+    write_long_thread, turns, capsys
+):
+    """The conversation comes back whole at any length.
+
+    A step stores only the messages it appended, and the whole list again every
+    MESSAGES_SNAPSHOT_EVERY updates (two a turn), so a thread's last checkpoint usually
+    holds no list to read and db.py rebuilds it. The lengths: before the first snapshot,
+    at the update that makes it, and past it."""
+    write_long_thread(turns)
+    _, out, _ = run(capsys, "thread", LONG, "--json")
+    thread = json.loads(out)
+    assert [m["content"] for m in thread["messages"]] == [
+        text for i in range(turns) for text in (f"question {i}", f"answer {i}")
+    ]
+    assert thread["title"] == "question 0"
+    assert thread["last_activity"]
+
+
+def test_a_thread_stopped_at_a_snapshot_is_read_whole(write_long_thread, capsys):
+    """The last checkpoint then holds the list itself, in LangGraph's own wrapper."""
+    turns = MESSAGES_SNAPSHOT_EVERY // 2
+    write_long_thread(turns, _build_stopped_at_a_snapshot)
+    _, out, _ = run(capsys, "thread", LONG, "--json")
+    messages = json.loads(out)["messages"]
+    assert [m["content"] for m in messages[:-1]] == [
+        text for i in range(turns - 1) for text in (f"question {i}", f"answer {i}")
+    ] + [f"question {turns - 1}"]
+    assert [call["name"] for call in messages[-1]["tool_calls"]] == ["calculator"]
 
 
 def test_long_tool_results_are_cut_unless_full():

@@ -16,8 +16,11 @@ from typing import Any, Protocol
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from harness.core.types import CHECKPOINT_TYPES
+from harness.orchestration.loop import GraphState
 
 from _common import ScriptError, connect_postgres
 
@@ -34,16 +37,29 @@ def _connect_ro(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(uri, uri=True, check_same_thread=False)
 
 
+def _state_reader(saver: SqliteSaver | PostgresSaver) -> CompiledStateGraph:
+    """A graph over the loop's own state with nothing to run, to read threads through.
+
+    A checkpoint no longer holds the thread's messages: a step stores what it appended,
+    and the whole list only now and then. `get_state` rebuilds them from the saver, as
+    the API does, whatever the messages channel stores.
+    """
+    builder = StateGraph(GraphState)
+    builder.add_node("read", lambda state: {})
+    builder.add_edge(START, "read")
+    builder.add_edge("read", END)
+    return builder.compile(checkpointer=saver)
+
+
 def _conversation(
-    saver: SqliteSaver | PostgresSaver | None, thread_id: str
+    reader: CompiledStateGraph | None, thread_id: str
 ) -> Conversation | None:
-    if saver is None:
+    if reader is None:
         return None
-    found = saver.get_tuple({"configurable": {"thread_id": thread_id}})
-    if found is None:
+    snapshot = reader.get_state({"configurable": {"thread_id": thread_id}})
+    if snapshot.created_at is None:  # no checkpoint: the thread has no conversation
         return None
-    values = found.checkpoint.get("channel_values") or {}
-    return Conversation(list(values.get("messages") or []), found.checkpoint.get("ts"))
+    return Conversation(list(snapshot.values.get("messages") or []), snapshot.created_at)
 
 
 class Store(Protocol):
@@ -81,14 +97,14 @@ class SqliteStore:
         tables = self._sql.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         self._tables = {row["name"] for row in tables}
         self._saver_conn: sqlite3.Connection | None = None
-        self._saver: SqliteSaver | None = None
+        self._reader: CompiledStateGraph | None = None
         # Without its tables the saver's setup would try to create them.
         if {"checkpoints", "writes"} <= self._tables:
             self._saver_conn = _connect_ro(path)
-            # Reads happen outside a graph, so strict mode (LANGGRAPH_STRICT_MSGPACK)
-            # would return the harness's own types as plain dicts unless allowed here.
+            # Strict mode (LANGGRAPH_STRICT_MSGPACK) hands back a type it wasn't told
+            # about as a plain dict: tell the saver about the harness's own.
             serde = JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
-            self._saver = SqliteSaver(self._saver_conn, serde=serde)
+            self._reader = _state_reader(SqliteSaver(self._saver_conn, serde=serde))
 
     def close(self) -> None:
         self._sql.close()
@@ -114,7 +130,7 @@ class SqliteStore:
         return [row["thread_id"] for row in rows]
 
     def conversation(self, thread_id: str) -> Conversation | None:
-        return _conversation(self._saver, thread_id)
+        return _conversation(self._reader, thread_id)
 
     def runs(self, thread_id: str | None = None) -> list[dict[str, Any]]:
         """Run rows in start order: all of them, or one thread's."""
@@ -233,10 +249,10 @@ class PostgresStore:
                 "WHERE table_schema = current_schema()"
             )
             self._tables = {row["table_name"] for row in rows}
-            self._saver: PostgresSaver | None = None
+            self._reader: CompiledStateGraph | None = None
             if _POSTGRES_SAVER_TABLES <= self._tables:
                 serde = JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
-                self._saver = PostgresSaver(self._conn, serde=serde)
+                self._reader = _state_reader(PostgresSaver(self._conn, serde=serde))
         except BaseException:
             # main() closes only a store it got back, and this one never gets out.
             self._conn.close()
@@ -264,7 +280,7 @@ class PostgresStore:
         return [row["thread_id"] for row in rows]
 
     def conversation(self, thread_id: str) -> Conversation | None:
-        return _conversation(self._saver, thread_id)
+        return _conversation(self._reader, thread_id)
 
     def runs(self, thread_id: str | None = None) -> list[dict[str, Any]]:
         """Run rows in start order: all of them, or one thread's."""
