@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class ChatRequest(BaseModel):
@@ -18,13 +18,3 @@ class ResumeRequest(BaseModel):
     # answer that names none could only be applied to whichever card is pending.
     interrupt_id: str
     decision: dict[str, Any]       # {"action": "approve" | "deny" | "feedback", ...} | {"approved": bool}
-
-
-class AgentEventDTO(BaseModel):
-    type: str
-    text: str = ""
-    name: str = ""
-    args: dict[str, Any] = Field(default_factory=dict)
-    call_id: str = ""
-    is_error: bool = False
-    stopped_reason: str = ""
