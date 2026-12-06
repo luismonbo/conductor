@@ -29,7 +29,7 @@ from harness.config.settings import Settings
 from harness.core.tools.registry import ToolRegistry
 from harness.core.types import CHECKPOINT_TYPES, LLMResponse, Message, Role, ToolCall
 from harness.observability.run_store.postgres import PostgresRunStore
-from harness.orchestration.loop import build_graph
+from harness.orchestration.loop import MESSAGES_SNAPSHOT_EVERY, build_graph
 from harness.orchestration.storage import open_storage
 
 _CALL = ToolCall(id="c1", name="calculator", arguments={"expression": "3+3"})
@@ -100,11 +100,18 @@ async def test_the_checkpointer_loads_the_harness_types_outside_a_graph(
     storage = await open_storage(_settings(backend, tmp_path))
     try:
         await _pause_at_the_approval_gate(storage.checkpointer)
-        saved = await storage.checkpointer.aget_tuple(_config())
+        checkpoints = [saved async for saved in storage.checkpointer.alist(_config())]
     finally:
         await storage.aclose()
 
-    messages = saved.checkpoint["channel_values"]["messages"]
+    # A step stores the messages it appended with its writes: oldest checkpoint first.
+    messages = [
+        message
+        for saved in reversed(checkpoints)
+        for _, channel, appended in saved.pending_writes or []
+        if channel == "messages"
+        for message in appended
+    ]
     assert [type(m) for m in messages] == [Message, Message]
     assert {type(m.role) for m in messages} == {Role}
     assert [(m.role, m.content) for m in messages] == [
@@ -132,6 +139,42 @@ async def test_a_paused_thread_resumes_after_a_restart(tmp_path, serde_events):
     # The calculator's own result is "6": the last message must be the model's reply.
     last = finished["messages"][-1]
     assert (last.role, last.content) == (Role.ASSISTANT, "The answer is 6.")
+    assert serde_events == []
+
+
+async def test_a_thread_past_its_first_snapshot_loads_back_under_strict_deserialization(
+    tmp_path, serde_events
+):
+    """LangGraph saves the whole list again every MESSAGES_SNAPSHOT_EVERY updates, in a
+    type of its own: it and the harness's messages must both load back after a restart."""
+    settings = _settings("sqlite", tmp_path)
+    turns = MESSAGES_SNAPSHOT_EVERY // 2 + 5  # two updates a turn: five turns past it
+    first = await open_storage(settings)
+    try:
+        graph = _graph(
+            first.checkpointer, [LLMResponse(text=f"answer {i}") for i in range(turns)]
+        )
+        for i in range(turns):
+            state = {
+                "messages": [Message(Role.USER, f"question {i}")],
+                "iteration": 0,
+                "max_iterations": 5,
+            }
+            await graph.ainvoke(state, _config())
+    finally:
+        await first.aclose()
+
+    second = await open_storage(settings)
+    try:
+        snapshot = await _graph(second.checkpointer, []).aget_state(_config())
+    finally:
+        await second.aclose()
+
+    messages = snapshot.values["messages"]
+    assert [m.content for m in messages] == [
+        text for i in range(turns) for text in (f"question {i}", f"answer {i}")
+    ]
+    assert {type(m) for m in messages} == {Message}
     assert serde_events == []
 
 
