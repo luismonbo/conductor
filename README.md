@@ -178,12 +178,12 @@ curl -N localhost:8000/chat/stream -H "Authorization: Bearer $HARNESS_API_KEY" \
 ```
 
 The full stack, with real models through the LiteLLM proxy, Postgres and the chat UI, needs Docker
-and pnpm. In `.env`, set `HARNESS_API_KEY` and `HARNESS_INPUT_GUARD_ENABLED=false`, uncomment the
-LiteLLM block, and set `HARNESS_DEFAULT_MODEL` to a profile you can run: `ollama-gemma` after
-`ollama pull gemma4:e2b`, or `claude`, `gpt`, `gemini-flash` or `deepseek-flash` with that
-provider's key. `.env.example` turns on the public site's limits, with a smaller daily budget
-(33,000 tokens for all visitors); `HARNESS_MAX_MESSAGE_CHARS`, `HARNESS_MAX_OUTPUT_TOKENS` and
-`HARNESS_DAILY_TOKEN_BUDGET` at `0` turn them off.
+and pnpm. In `.env`, set `HARNESS_API_KEY`, `HARNESS_INPUT_GUARD_ENABLED=false` and
+`HARNESS_LLM_BACKEND=openai_compatible`, and set `HARNESS_DEFAULT_MODEL` to a profile you can run:
+`ollama-gemma` after `ollama pull gemma4:e2b`, or `claude`, `gpt`, `gemini-flash` or
+`deepseek-flash` with that provider's key. `.env.example` turns on the public site's limits, with a
+smaller daily budget (33,000 tokens for all visitors); `HARNESS_MAX_MESSAGE_CHARS`,
+`HARNESS_MAX_OUTPUT_TOKENS` and `HARNESS_DAILY_TOKEN_BUDGET` at `0` turn them off.
 
 ```bash
 cp .env.example .env   # then edit it as above
