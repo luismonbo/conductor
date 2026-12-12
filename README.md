@@ -33,7 +33,7 @@ flowchart TD
     worker["Cloudflare Worker<br/>adds the API key,<br/>sets X-Visitor-IP"]
     subgraph aca["Azure Container Apps"]
         api["FastAPI<br/>key check, rate limit, input guard,<br/>egress filter on the way out"]
-        agentloop["LangGraph loop<br/>call_model → approval_gate → execute_tools"]
+        agentloop["LangGraph loop<br/>call_model → execute_tools ⇄ approval_gate"]
         purge["Daily purge job"]
     end
     subgraph foundry["Azure AI Foundry"]
@@ -60,9 +60,11 @@ library and the harness itself, so anything behind a port is swapped by configur
 
 ## Design decisions
 
-- **Approvals pause the graph.** A tool with `requires_approval = True` stops the run with
-  LangGraph's `interrupt()`, and the checkpointer keeps the paused state, so no request or worker
-  waits on a person. The answer can come minutes later, from another tab or after a restart:
+- **Approvals pause the graph.** A tool whose `review(call)` returns a card stops the run before
+  that call with LangGraph's `interrupt()`, and the checkpointer keeps the paused state, so no
+  request or worker waits on a person. Each such call gets its own card and its own answer, and a
+  turn's calls run in the order the model made them, so the ones behind a call that waits for its
+  card wait too. The answer can come minutes later, from another tab or after a restart:
   `POST /resume/{thread_id}` continues the run with approve, deny, or feedback for the model. An
   answer counts only for the interrupt it names, so a stale or repeated one gets 409 instead of
   deciding the wrong call.

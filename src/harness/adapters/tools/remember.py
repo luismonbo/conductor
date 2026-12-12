@@ -1,8 +1,8 @@
 """A tool that lets the agent persist facts to long-term memory.
 
-HITL is handled by the graph's _approval_gate node (requires_approval=True),
-which interrupts before execution so the user can approve, deny, or give
-feedback. This tool only runs after the user approves.
+HITL: review() is the card the graph's approval gate shows before this tool runs,
+so the user can approve, deny, or give feedback. This tool only runs after the user
+approves.
 """
 from __future__ import annotations
 
@@ -10,12 +10,10 @@ from typing import Any
 
 from harness.core.memory.store import LongTermMemory
 from harness.core.tools.base import ToolError
-from harness.core.types import ToolSpec
+from harness.core.types import ToolCall, ToolSpec
 
 
 class RememberTool:
-    requires_approval = True
-
     def __init__(self, memory: LongTermMemory) -> None:
         self._memory = memory
 
@@ -40,6 +38,14 @@ class RememberTool:
                 "required": ["text"],
             },
         )
+
+    def review(self, call: ToolCall) -> dict[str, Any]:
+        """The card shown before the fact is saved: the fact, as the model worded it."""
+        return {
+            "mode": "memory_proposal",
+            "proposed": call.arguments.get("text", ""),
+            "call_id": call.id,
+        }
 
     async def run(self, arguments: dict[str, Any]) -> str:
         text = arguments.get("text")

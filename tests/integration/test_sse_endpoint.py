@@ -151,13 +151,13 @@ def _make_hitl_agent_factory(scripted_responses):
     """Return a build_agent replacement whose agent has an approvable calculator."""
     from harness.adapters.llm.fake import FakeLLMClient
     from harness.adapters.tools.calculator import CalculatorTool
+    from harness.core.tools.base import approval_review
     from harness.core.tools.registry import ToolRegistry
     from harness.orchestration.loop import build_graph
 
     class ApprovableCalculator(CalculatorTool):
-        @property
-        def requires_approval(self) -> bool:
-            return True
+        def review(self, call):
+            return approval_review(call)
 
     def factory(settings, checkpointer):
         llm = FakeLLMClient(scripted_responses)

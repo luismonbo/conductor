@@ -26,6 +26,7 @@ import harness.adapters.postgres.pool as pool_module
 from harness.adapters.llm.fake import FakeLLMClient
 from harness.adapters.tools.calculator import CalculatorTool
 from harness.config.settings import Settings
+from harness.core.tools.base import approval_review
 from harness.core.tools.registry import ToolRegistry
 from harness.core.types import CHECKPOINT_TYPES, LLMResponse, Message, Role, ToolCall
 from harness.observability.run_store.postgres import PostgresRunStore
@@ -41,9 +42,8 @@ class _Unlisted:
 
 
 class _ApprovedCalculator(CalculatorTool):
-    @property
-    def requires_approval(self) -> bool:
-        return True
+    def review(self, call: ToolCall) -> dict:
+        return approval_review(call)
 
 
 @pytest.fixture
