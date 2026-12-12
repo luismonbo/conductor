@@ -181,10 +181,27 @@ _DECLINED_NOTICE = (
 )
 
 
-def _ends_with_a_denial(messages: list[Message]) -> bool:
-    """Whether `messages` end with the results the calls of a declined turn get."""
+# The same, when only some calls of the turn were declined: the results of the others
+# must not read as a reason to say all of it was done. It does not say the others ran:
+# one given feedback did not.
+_PARTLY_DECLINED_NOTICE = (
+    "The user was asked to approve some of what you tried to do above. They declined "
+    'the calls whose result is "Rejected by user.", so those did not run; the other '
+    "calls are as their results say. Tell them what was not done, and don't say or "
+    "suggest that it was or will be."
+)
+
+
+def _declined_notice(messages: list[Message]) -> str | None:
+    """The system message that follows the latest turn's results when some call was declined.
+
+    None when no call was. Judged over the tool results that end `messages`.
+    """
     results = list(takewhile(lambda message: message.role == Role.TOOL, reversed(messages)))
-    return bool(results) and all(message.content == _REJECTED for message in results)
+    declined = sum(1 for message in results if message.content == _REJECTED)
+    if declined == 0:
+        return None
+    return _DECLINED_NOTICE if declined == len(results) else _PARTLY_DECLINED_NOTICE
 
 
 def _decided_action(decision: dict | None) -> str:
@@ -265,8 +282,8 @@ def build_graph(
         msgs = _answer_abandoned_calls(_window(state["messages"], context_turns))
         if not msgs or msgs[0].role != Role.SYSTEM:
             msgs = [Message(role=Role.SYSTEM, content=system_prompt)] + msgs
-        if _ends_with_a_denial(msgs):
-            msgs = [*msgs, Message(role=Role.SYSTEM, content=_DECLINED_NOTICE)]
+        if (notice := _declined_notice(msgs)) is not None:
+            msgs = [*msgs, Message(role=Role.SYSTEM, content=notice)]
 
         model = resolve_model(
             agent_pin=model_pin,

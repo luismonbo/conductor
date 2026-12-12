@@ -698,6 +698,63 @@ async def test_the_reply_to_a_denial_is_told_the_user_declined_and_nothing_was_d
     assert "Tell them it was not done" in notice.content
 
 
+def _two_proposals_on(llm: FakeLLMClient):
+    return _build_on(llm, RememberTool(InMemoryLongTerm()))
+
+
+def _two_proposals_then(reply: str) -> FakeLLMClient:
+    return FakeLLMClient(
+        [
+            _calls(_remember("c1", "likes tea"), _remember("c2", "lives in Rome")),
+            LLMResponse(text=reply),
+        ]
+    )
+
+
+async def test_the_reply_to_a_partly_declined_turn_is_told_which_calls_were_declined():
+    """With one of two proposals approved, a notice that everything was declined would
+    be false, and none lets the model say both were saved."""
+    llm = _two_proposals_then("Noted.")
+    graph = _two_proposals_on(llm)
+    config = _config()
+    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.ainvoke(_APPROVE, config)
+    await graph.ainvoke(_DENY, config)
+
+    notice = llm.calls[-1][-1]
+
+    assert notice.role == Role.SYSTEM
+    assert "Rejected by user." in notice.content
+    assert "as their results say" in notice.content
+
+
+async def test_the_notice_of_a_denial_and_feedback_does_not_say_the_other_call_ran():
+    """A call given feedback did not run either, so "the others ran" would be false."""
+    llm = _two_proposals_then("Noted.")
+    graph = _two_proposals_on(llm)
+    config = _config()
+    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.ainvoke(_DENY, config)
+    await graph.ainvoke(Command(resume={"action": "feedback", "feedback": "only the tea"}), config)
+
+    notice = llm.calls[-1][-1]
+
+    assert notice.role == Role.SYSTEM
+    assert "Rejected by user." in notice.content
+    assert "the others ran" not in notice.content
+
+
+async def test_a_turn_without_a_denial_gets_no_notice():
+    llm = _two_proposals_then("Noted.")
+    graph = _two_proposals_on(llm)
+    config = _config()
+    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.ainvoke(_APPROVE, config)
+    await graph.ainvoke(_APPROVE, config)
+
+    assert llm.calls[-1][-1].role != Role.SYSTEM
+
+
 async def test_the_notice_of_a_denial_is_sent_once_and_never_stored():
     llm = FakeLLMClient(
         [_calls(_remember("c1", "likes tea")), LLMResponse(text="Not saved."),
