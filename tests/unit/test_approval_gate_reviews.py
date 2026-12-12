@@ -16,8 +16,9 @@ from harness.adapters.llm.fake import FakeLLMClient
 from harness.adapters.memory.in_memory import InMemoryLongTerm
 from harness.adapters.tools.calculator import CalculatorTool
 from harness.adapters.tools.remember import RememberTool
+from harness.core.tools.base import approval_review
 from harness.core.tools.registry import ToolRegistry
-from harness.core.types import LLMResponse, Message, Role, ToolCall
+from harness.core.types import LLMResponse, Message, Role, ToolCall, ToolSpec
 from harness.orchestration.loop import build_graph
 
 _APPROVE = Command(resume={"action": "approve"})
@@ -25,7 +26,64 @@ _DENY = Command(resume={"action": "deny"})
 
 
 class _ApprovableCalculator(CalculatorTool):
-    requires_approval = True
+    def review(self, call: ToolCall) -> dict:
+        return approval_review(call)
+
+
+class _CustomReviewCalculator(CalculatorTool):
+    """A tool that shows the person its own card, not the generic one."""
+
+    def review(self, call: ToolCall) -> dict:
+        return {"mode": "custom", "detail": call.arguments["expression"]}
+
+
+class _AsksUnlessItIsOnePlusOne(CalculatorTool):
+    """Whether a call needs approval may depend on its arguments."""
+
+    def review(self, call: ToolCall) -> dict | None:
+        if call.arguments == {"expression": "1+1"}:
+            return None
+        return approval_review(call)
+
+
+class _CountingCalculator(CalculatorTool):
+    def __init__(self) -> None:
+        self.runs = 0
+
+    async def run(self, arguments: dict) -> str:
+        self.runs += 1
+        return await super().run(arguments)
+
+
+class _ToolNamed:
+    """A tool that only has a name: no review, so it asks for nothing."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self._name, description="x", parameters={"type": "object", "properties": {}}
+        )
+
+    async def run(self, arguments: dict) -> str:
+        return "ran"
+
+
+class _ReviewRaises(_ToolNamed):
+    def review(self, call: ToolCall) -> dict:
+        raise RuntimeError("review failed")
+
+
+def _approval_card(call_id: str) -> dict:
+    """The generic card for the calculator call `_calculate(call_id)`."""
+    return {
+        "mode": "approval",
+        "tool_calls": [
+            {"name": "calculator", "args": {"expression": "6*7"}, "call_id": call_id}
+        ],
+    }
 
 
 def _remember(call_id: str, text: str) -> ToolCall:
@@ -224,23 +282,70 @@ async def test_a_memory_proposal_does_not_cover_another_call_that_needs_approval
     assert await _remembered(memory) == set()
 
 
-async def test_an_approval_request_lists_every_call_of_the_turn():
+async def test_each_call_that_needs_approval_gets_its_own_review():
     graph = _graph(
         [_calls(_calculate("c1"), _calculate("c2")), LLMResponse(text="Done.")],
         InMemoryLongTerm(), _ApprovableCalculator(),
     )
+    config = _config()
 
-    result = await graph.ainvoke(_turn("work it out twice"), _config())
+    first = await graph.ainvoke(_turn("work it out twice"), config)
+    second = await graph.ainvoke(_APPROVE, config)
 
-    assert _pending(result) == [
-        {
-            "mode": "approval",
-            "tool_calls": [
-                {"name": "calculator", "args": {"expression": "6*7"}, "call_id": "c1"},
-                {"name": "calculator", "args": {"expression": "6*7"}, "call_id": "c2"},
-            ],
-        }
-    ]
+    assert _pending(first) == [_approval_card("c1")]
+    assert _pending(second) == [_approval_card("c2")]
+
+
+# --- A tool supplies its own review ----------------------------------------------------
+
+
+async def test_a_tool_supplies_its_own_review():
+    graph = _build(
+        [_calls(_calculate("c1")), LLMResponse(text="Done.")], _CustomReviewCalculator()
+    )
+
+    result = await graph.ainvoke(_turn("work out 6*7"), _config())
+
+    assert _pending(result) == [{"mode": "custom", "detail": "6*7"}]
+
+
+async def test_a_call_whose_review_is_none_runs_without_asking():
+    one_plus_one = ToolCall(id="c1", name="calculator", arguments={"expression": "1+1"})
+    graph = _build(
+        [_calls(one_plus_one), LLMResponse(text="Done.")], _AsksUnlessItIsOnePlusOne()
+    )
+
+    result = await graph.ainvoke(_turn("what is 1+1?"), _config())
+
+    assert not result.get("__interrupt__")
+    assert _tool_results(result)["c1"] == "2"
+
+
+async def test_a_tool_named_remember_without_a_review_asks_nothing():
+    """The loop names no tool: `remember` is gated by its own review, not by its name."""
+    graph = _build(
+        [_calls(_remember("c1", "likes tea")), LLMResponse(text="Done.")], _ToolNamed("remember")
+    )
+
+    result = await graph.ainvoke(_turn("remember I like tea"), _config())
+
+    assert not result.get("__interrupt__")
+    assert _tool_results(result)["c1"] == "ran"
+
+
+async def test_a_review_that_raises_runs_nothing():
+    """A tool whose review fails must not leave the gate open: the run fails, and no
+    call of the turn has run, the ungated call before it included."""
+    calculator = _CountingCalculator()
+    risky = ToolCall(id="c2", name="risky", arguments={})
+    graph = _build([_calls(_calculate("c1"), risky)], calculator, _ReviewRaises("risky"))
+    config = _config()
+
+    with pytest.raises(RuntimeError, match="review failed"):
+        await graph.ainvoke(_turn("work out 6*7, then take the risk"), config)
+
+    assert calculator.runs == 0
+    assert [e for e in _drain(config) if e.type == "tool_result"] == []
 
 
 async def test_the_calls_run_only_once_every_review_of_the_turn_is_approved():

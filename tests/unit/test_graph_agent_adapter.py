@@ -7,6 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from harness.adapters.llm.fake import FakeLLMClient
 from harness.adapters.tools.calculator import CalculatorTool
+from harness.core.tools.base import approval_review
 from harness.core.tools.registry import ToolRegistry
 from harness.core.types import AgentState, LLMResponse, Message, Role, ToolCall
 from harness.observability.tracer import TraceCollector
@@ -25,9 +26,8 @@ def _calculator_registry() -> ToolRegistry:
 
 def _approvable_calculator_registry() -> ToolRegistry:
     class ApprovableCalculator(CalculatorTool):
-        @property
-        def requires_approval(self) -> bool:
-            return True
+        def review(self, call: ToolCall) -> dict:
+            return approval_review(call)
 
     r = ToolRegistry()
     r.register(ApprovableCalculator())
@@ -150,7 +150,7 @@ async def test_max_iterations_reports_stopped_reason():
 
 
 @pytest.mark.asyncio
-async def test_requires_approval_tool_raises_instead_of_hanging():
+async def test_a_tool_that_needs_approval_raises_instead_of_hanging():
     graph = build_graph(
         llm=FakeLLMClient([
             LLMResponse(
@@ -164,5 +164,5 @@ async def test_requires_approval_tool_raises_instead_of_hanging():
     )
     adapter = GraphAgentAdapter(graph)
 
-    with pytest.raises(RuntimeError, match="requires_approval"):
+    with pytest.raises(RuntimeError, match="need approval"):
         await adapter.run(AgentState(messages=[Message(Role.USER, "do the thing")]))

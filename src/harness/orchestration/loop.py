@@ -6,8 +6,8 @@ Topology:
             ├─ tool calls at the limit  → error
             └─ tool calls               → approval_gate
                   ├─ nothing needs approval → execute_tools
-                  └─ interrupt() on the turn's next review: each memory proposal,
-                     then the other calls together when any of them needs approval
+                  └─ interrupt() on the turn's next review: one per call whose tool
+                     asks for approval, in the order of the calls
                         ├─ approved, more reviews → approval_gate (next review)
                         ├─ approved, none left    → execute_tools
                         ├─ denied                 → handle_rejection
@@ -41,6 +41,7 @@ from langgraph.types import interrupt
 from harness.core.llm.client import LLMClient
 from harness.core.llm.errors import ContentFiltered
 from harness.core.llm.model_resolution import resolve_model
+from harness.core.tools.base import ApprovalTool
 from harness.core.tools.registry import ToolRegistry
 from harness.core.types import AgentEvent, LLMResponse, Message, Role, ToolCall, ToolSpec
 from harness.observability.token_accumulator import estimate_tokens
@@ -321,37 +322,23 @@ def build_graph(
             return "error"
         return "approval_gate"
 
+    def _review(call: ToolCall) -> dict | None:
+        """What a human answers before `call` runs, from its tool; None when it needs none.
+
+        The tool decides, so the loop names no tool. A call to a tool that is not
+        registered has no review: it runs into "Unknown tool", so a public
+        deployment can't be made to pause on a tool that cannot execute.
+        """
+        tool = registry.get(call.name)
+        return tool.review(call) if isinstance(tool, ApprovalTool) else None
+
     def _reviews(calls: tuple[ToolCall, ...]) -> list[dict]:
         """What a human must approve before `calls` run: interrupt payloads, in order.
 
-        Each memory proposal is its own review, so the UI can render approve/deny
-        buttons and a free-text feedback input for it. The other calls share one
-        review when any of them needs approval.
+        One review per call that needs approval, so the UI can render approve/deny
+        buttons and a free-text feedback input for each.
         """
-        # Keyed on the call name, so a hallucinated `remember` would count even
-        # when the tool is not registered. Require registration too, otherwise a
-        # public deployment can be made to pause on a tool that cannot execute.
-        proposes_memory = registry.get("remember") is not None
-        proposals = [tc for tc in calls if proposes_memory and tc.name == "remember"]
-        others = [tc for tc in calls if not (proposes_memory and tc.name == "remember")]
-
-        reviews: list[dict] = [
-            {
-                "mode": "memory_proposal",
-                "proposed": tc.arguments.get("text", ""),
-                "call_id": tc.id,
-            }
-            for tc in proposals
-        ]
-        needs_approval = any(
-            getattr(registry.get(tc.name), "requires_approval", False) for tc in others
-        )
-        if needs_approval:
-            listed = [
-                {"name": tc.name, "args": tc.arguments, "call_id": tc.id} for tc in others
-            ]
-            reviews.append({"mode": "approval", "tool_calls": listed})
-        return reviews
+        return [review for call in calls if (review := _review(call)) is not None]
 
     def _pending_reviews(state: GraphState) -> list[dict]:
         """This turn's reviews that no human has approved yet."""
@@ -417,7 +404,7 @@ def build_graph(
         """Handle user feedback on any tool that requires approval.
 
         Injects a tool result carrying the feedback so the agent can revise
-        its approach and retry. Works for any requires_approval tool, not just
+        its approach and retry. Works for any tool that asks for approval, not just
         memory writes.
         """
         queue: asyncio.Queue = config["configurable"]["event_queue"]

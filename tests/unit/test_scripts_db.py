@@ -26,6 +26,7 @@ from harness.adapters.llm.fake import FakeLLMClient
 from harness.adapters.tools.calculator import CalculatorTool
 from harness.config.settings import Settings
 from harness.core.guard import GuardDecision
+from harness.core.tools.base import approval_review
 from harness.core.tools.registry import ToolRegistry
 from harness.core.types import LLMResponse, Message, Role, ToolCall
 from harness.observability.run_store import RunStore
@@ -57,9 +58,8 @@ _GUARD_TIMES = {
 class _GatedCalculator(CalculatorTool):
     """A calculator whose calls wait for approval, so a thread can stop on one."""
 
-    @property
-    def requires_approval(self) -> bool:
-        return True
+    def review(self, call: ToolCall) -> dict:
+        return approval_review(call)
 
 
 def _calculator_call(call_id: str) -> LLMResponse:
