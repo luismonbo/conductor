@@ -581,6 +581,69 @@ async def test_a_thread_saved_without_stored_reviews_is_still_asked():
     assert await _remembered(memory) == set()
 
 
+# --- A thread paused by the version before per-call reviews --------------------------
+
+_OLD_REVIEWS = [
+    {"mode": "memory_proposal", "proposed": "likes tea", "call_id": "c1"},
+    _approval_card("c2"),
+]
+
+
+async def _paused_as_the_old_version_left_it(approved: int):
+    """A turn of two calls (a memory proposal, then a calculator call) whose thread is
+    as the version that asked one review after another left it: the reviews it stored,
+    each covering the whole turn, and how many of them were approved. No answers."""
+    memory = InMemoryLongTerm()
+    graph = _graph(
+        [_calls(_remember("c1", "likes tea"), _calculate("c2")), LLMResponse(text="Done.")],
+        memory, _ApprovableCalculator(),
+    )
+    config = _config()
+    await graph.ainvoke(_turn("remember I like tea and work out 6*7"), config)
+    await graph.aupdate_state(
+        config,
+        {"reviews": _OLD_REVIEWS, "answers": None, "reviews_approved": approved},
+        as_node="call_model",
+    )
+    asked = await graph.ainvoke(None, config)
+    return graph, config, memory, asked
+
+
+async def test_an_old_paused_thread_is_asked_the_card_it_was_paused_on():
+    *_, asked = await _paused_as_the_old_version_left_it(approved=1)
+
+    assert _pending(asked) == [_approval_card("c2")]
+
+
+async def test_an_old_turn_runs_nothing_until_every_one_of_its_cards_is_approved():
+    graph, config, memory, asked = await _paused_as_the_old_version_left_it(approved=0)
+
+    after_first_approval = await graph.ainvoke(_APPROVE, config)
+
+    assert _pending(asked) == [_OLD_REVIEWS[0]]
+    assert _pending(after_first_approval) == [_OLD_REVIEWS[1]]
+    assert "c1" not in _tool_results(after_first_approval)
+    assert await _remembered(memory) == set()
+
+
+async def test_denying_an_old_card_rejects_its_whole_turn():
+    graph, config, memory, _ = await _paused_as_the_old_version_left_it(approved=1)
+
+    result = await graph.ainvoke(_DENY, config)
+
+    assert _tool_results(result) == {"c1": "Rejected by user.", "c2": "Rejected by user."}
+    assert await _remembered(memory) == set()
+
+
+async def test_approving_the_last_old_card_runs_its_whole_turn():
+    graph, config, memory, _ = await _paused_as_the_old_version_left_it(approved=1)
+
+    result = await graph.ainvoke(_APPROVE, config)
+
+    assert await _remembered(memory) == {"likes tea"}
+    assert _tool_results(result)["c2"] == "42"
+
+
 # --- An answer the gate cannot read is a denial -------------------------------------
 
 

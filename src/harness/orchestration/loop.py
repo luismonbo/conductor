@@ -85,6 +85,9 @@ class GraphState(TypedDict):
     # review an answer goes to.
     reviews: NotRequired[list[dict] | None]
     answers: NotRequired[list[dict] | None]
+    # Only a thread paused by the version before per-call reviews has this: how many
+    # of its reviews were approved. It stored no `answers` (see _stored_reviews).
+    reviews_approved: NotRequired[int]
     model_override: NotRequired[str | None]  # UI picker; pins beat it
 
 
@@ -226,7 +229,8 @@ def _deciding_answer(
 
     A review covers the calls it lists, and answers are in the order of the reviews.
     The first answer that is not an approval decides the call; a call that no review
-    covers runs.
+    covers runs. A review of this version covers one call; a thread paused by the
+    version before it has reviews that each cover the whole turn (_stored_reviews).
     """
     decided = _APPROVED
     for index, review in enumerate(reviews):
@@ -362,12 +366,25 @@ def build_graph(
 
     def _stored_reviews(state: GraphState) -> tuple[list[dict], list[dict]]:
         """This turn's reviews, and the answers given to them so far."""
-        reviews = state.get("reviews")
+        reviews, answers = state.get("reviews"), state.get("answers")
+        calls = _turn(state["messages"])[0]
         if reviews is None:
             # A thread saved before reviews were stored, perhaps paused on one:
-            # work them out as that version did, from the tools registered now.
-            reviews = _reviews(_turn(state["messages"])[0])
-        return reviews, state.get("answers") or []
+            # work them out from the tools registered now.
+            return _reviews(calls), answers or []
+        if answers is None:
+            # A thread paused by the version before per-call reviews. It stored each
+            # review as the payload alone, and how many were approved, and asked them
+            # one after another with the rule that nothing in the turn runs until
+            # every review is approved and the first answer that is not an approval
+            # decides the whole turn. Each review covers every call, so that turn
+            # keeps that rule, and the approvals count as answers.
+            everything = list(range(len(calls)))
+            return (
+                [{"calls": everything, "review": review} for review in reviews],
+                [_APPROVED] * (state.get("reviews_approved") or 0),
+            )
+        return reviews, answers
 
     async def _approval_gate(state: GraphState, config: RunnableConfig) -> dict:
         # NOTE: queue.put() is intentionally absent here — interrupt events are
