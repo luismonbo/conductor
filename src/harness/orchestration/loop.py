@@ -1,18 +1,17 @@
-"""The shared agent loop: the seven-node StateGraph every agent runs on.
+"""The shared agent loop: the five-node StateGraph every agent runs on.
 
 Topology:
   START → call_model
             ├─ no tool calls            → final
             ├─ tool calls at the limit  → error
-            └─ tool calls               → approval_gate
-                  ├─ nothing needs approval → execute_tools
-                  └─ interrupt() on the turn's next review: one per call whose tool
-                     asks for approval, in the order of the calls
-                        ├─ approved, more reviews → approval_gate (next review)
-                        ├─ approved, none left    → execute_tools
-                        ├─ denied                 → handle_rejection
-                        └─ feedback               → refine
-  execute_tools, handle_rejection, refine → call_model (the loop)
+            └─ tool calls               → execute_tools
+  execute_tools runs the turn's calls in the model's order, each as its review and
+  the person's answer to it allow, and stops at the first call whose review has no
+  answer yet:
+            ├─ every call has a result    → call_model (the loop)
+            └─ a call waits for its card  → approval_gate
+  approval_gate: interrupt() on that one review, then stores the answer
+            → execute_tools (which runs the call, rejects it, or sends the feedback)
   final → END
   error → END
 
@@ -77,14 +76,15 @@ class GraphState(TypedDict):
     ]
     iteration: int
     max_iterations: int
-    decision: NotRequired[dict | None]  # the answer to this turn's latest review
-    # What a human must approve before this turn's tool calls run (interrupt
-    # payloads, in order), and how many of them were approved so far. Worked out
-    # once, when the model makes the calls, and stored with them: tools registered
-    # differently after a restart must not change what is asked, or which review
-    # an answer goes to.
-    reviews: NotRequired[list[dict]]
-    reviews_approved: NotRequired[int]
+    # What a human must answer before this turn's tool calls run, and what they have
+    # answered so far. `reviews` has one entry per call that needs approval, in the
+    # order of the calls: {"calls": [positions in the turn], "review": the interrupt
+    # payload}. `answers` holds the answers given, in the same order. Reviews are
+    # worked out once, when the model makes the calls, and stored with them: tools
+    # registered differently after a restart must not change what is asked, or which
+    # review an answer goes to.
+    reviews: NotRequired[list[dict] | None]
+    answers: NotRequired[list[dict] | None]
     model_override: NotRequired[str | None]  # UI picker; pins beat it
 
 
@@ -162,13 +162,7 @@ def _window(messages: list[Message], turns: int) -> list[Message]:
     return messages if len(starts) <= turns else messages[starts[-turns]:]
 
 
-_NODE_FOR_ACTION = {
-    "approve": "execute_tools",
-    "feedback": "refine",
-    "deny": "handle_rejection",
-}
-
-# The result each call of a declined turn is given.
+# The result a declined call is given.
 _REJECTED = "Rejected by user."
 
 # Sent after those results to the model call that answers the denial, as a system
@@ -210,19 +204,40 @@ def _decided_action(decision: dict | None) -> str:
     return "approve" if answered and action_approves and legacy_approves else "deny"
 
 
-async def _stream_results(queue: asyncio.Queue, messages: list[Message]) -> None:
-    """Stream tool messages written in place of a run, as _execute_tools streams one.
+# What decides a call that no review covers: it runs.
+_APPROVED = {"action": "approve"}
 
-    The browser then shows each call's outcome as that call's result. A notice
-    streamed as text ran into the model's reply, which the UI showed twice.
+
+def _turn(messages: list[Message]) -> tuple[tuple[ToolCall, ...], int]:
+    """The tool calls of the latest assistant message, and how many results follow them.
+
+    Results are written in the order of the calls, so that many calls are done.
     """
-    for message in messages:
-        await queue.put(AgentEvent(
-            type="tool_result",
-            name=message.name or "",
-            text=message.content,
-            call_id=message.tool_call_id or "",
-        ))
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].role == Role.ASSISTANT:
+            return messages[index].tool_calls, len(messages) - 1 - index
+    return (), 0
+
+
+def _deciding_answer(
+    position: int, reviews: list[dict], answers: list[dict]
+) -> dict | None:
+    """The answer that decides the call at `position`; None while a review covering it waits.
+
+    A review covers the calls it lists, and answers are in the order of the reviews.
+    The first answer that is not an approval decides the call; a call that no review
+    covers runs.
+    """
+    decided = _APPROVED
+    for index, review in enumerate(reviews):
+        if position not in review["calls"]:
+            continue
+        if index >= len(answers):
+            return None
+        decided = answers[index]
+        if _decided_action(decided) != "approve":
+            return decided
+    return decided
 
 
 def build_graph(
@@ -305,11 +320,11 @@ def build_graph(
         return {
             "messages": [assistant_msg],
             "iteration": state["iteration"] + 1,
-            # Stored with the calls they cover (see GraphState). Approvals start
-            # at none for every turn, even when the turn before it was abandoned
+            # Stored with the calls they cover (see GraphState). Answers start
+            # empty for every turn, even when the turn before it was abandoned
             # halfway through its reviews.
             "reviews": _reviews(response.tool_calls),
-            "reviews_approved": 0,
+            "answers": [],
         }
 
     def _route_after_model(state: GraphState) -> str:
@@ -320,7 +335,7 @@ def build_graph(
             return "final"
         if state["iteration"] >= state["max_iterations"]:
             return "error"
-        return "approval_gate"
+        return "execute_tools"
 
     def _review(call: ToolCall) -> dict | None:
         """What a human answers before `call` runs, from its tool; None when it needs none.
@@ -333,121 +348,91 @@ def build_graph(
         return tool.review(call) if isinstance(tool, ApprovalTool) else None
 
     def _reviews(calls: tuple[ToolCall, ...]) -> list[dict]:
-        """What a human must approve before `calls` run: interrupt payloads, in order.
+        """What a human must answer before `calls` run, in the order of the calls.
 
-        One review per call that needs approval, so the UI can render approve/deny
-        buttons and a free-text feedback input for each.
+        One review per call that needs approval, with the call's position in the
+        turn (not its id: a provider may repeat one), so the UI can render
+        approve/deny buttons and a free-text feedback input for each.
         """
-        return [review for call in calls if (review := _review(call)) is not None]
+        return [
+            {"calls": [position], "review": review}
+            for position, call in enumerate(calls)
+            if (review := _review(call)) is not None
+        ]
 
-    def _pending_reviews(state: GraphState) -> list[dict]:
-        """This turn's reviews that no human has approved yet."""
+    def _stored_reviews(state: GraphState) -> tuple[list[dict], list[dict]]:
+        """This turn's reviews, and the answers given to them so far."""
         reviews = state.get("reviews")
         if reviews is None:
             # A thread saved before reviews were stored, perhaps paused on one:
             # work them out as that version did, from the tools registered now.
-            reviews = _reviews(state["messages"][-1].tool_calls)
-        return reviews[state.get("reviews_approved") or 0:]
+            reviews = _reviews(_turn(state["messages"])[0])
+        return reviews, state.get("answers") or []
 
     async def _approval_gate(state: GraphState, config: RunnableConfig) -> dict:
         # NOTE: queue.put() is intentionally absent here — interrupt events are
         # emitted by _run_graph after ainvoke() returns so resume reruns of this
         # node don't fire a duplicate event into the new SSE stream.
-        pending = _pending_reviews(state)
-        if not pending:
-            # Written even so: an answer left in the checkpoint from an earlier turn
-            # would decide this one, and one "deny" would then reject every later
-            # tool call.
-            return {"decision": None}
+        reviews, answers = _stored_reviews(state)
         # One interrupt() per invocation, as LangGraph's docs ask: a resume reruns
         # this node from the top and matches answers to interrupt() calls by
         # position. The review comes from the checkpoint, so the rerun asks about
-        # the one the human answered. The turn's next review gets an invocation of
-        # its own (_route_after_approval).
-        decision = interrupt(pending[0])
-        if _decided_action(decision) != "approve":
-            return {"decision": decision}
-        approved = (state.get("reviews_approved") or 0) + 1
-        return {"decision": decision, "reviews_approved": approved}
-
-    async def _handle_rejection(state: GraphState, config: RunnableConfig) -> dict:
-        queue: asyncio.Queue = config["configurable"]["event_queue"]
-        # Loop is bounded: _call_model increments iteration; _route_after_model enforces max_iterations.
-        last = state["messages"][-1]
-
-        # Inject a fake tool-result message for each rejected call so the
-        # transcript stays valid (OpenAI format requires tool results for every
-        # tool_calls entry in the preceding assistant turn). _call_model follows
-        # them with _DECLINED_NOTICE for the reply.
-        rejection_msgs = [
-            Message(
-                role=Role.TOOL,
-                content=_REJECTED,
-                tool_call_id=tc.id,
-                name=tc.name,
-            )
-            for tc in last.tool_calls
-        ]
-
-        await _stream_results(queue, rejection_msgs)
-        return {"messages": rejection_msgs}
-
-    def _route_after_approval(state: GraphState) -> str:
-        # The first answer that is not an approval decides the whole turn, so no
-        # call in it runs unless every review was approved.
-        action = _decided_action(state.get("decision"))
-        if action == "approve" and _pending_reviews(state):
-            return "approval_gate"
-        return _NODE_FOR_ACTION[action]
-
-    async def _refine(state: GraphState, config: RunnableConfig) -> dict:
-        """Handle user feedback on any tool that requires approval.
-
-        Injects a tool result carrying the feedback so the agent can revise
-        its approach and retry. Works for any tool that asks for approval, not just
-        memory writes.
-        """
-        queue: asyncio.Queue = config["configurable"]["event_queue"]
-        last = state["messages"][-1]
-        feedback = (state.get("decision") or {}).get("feedback", "")
-
-        refine_msgs = []
-        for tc in last.tool_calls:
-            refine_msgs.append(Message(
-                role=Role.TOOL,
-                content=(
-                    f"User feedback on {tc.name}: {feedback}. "
-                    "Please revise your approach and try again."
-                ),
-                tool_call_id=tc.id,
-                name=tc.name,
-            ))
-
-        await _stream_results(queue, refine_msgs)
-        return {"messages": refine_msgs, "decision": None}
+        # the one the human answered. The next review gets an invocation of its own,
+        # when _execute_tools stops again at the call it covers. The reviews are
+        # written back with the answers they go with, so reviews worked out now
+        # stay as they were answered.
+        answer = interrupt(reviews[len(answers)]["review"])
+        return {"reviews": reviews, "answers": [*answers, answer]}
 
     async def _execute_tools(state: GraphState, config: RunnableConfig) -> dict:
+        """Run the turn's calls that have no result yet, in order, as far as answers allow.
+
+        Each call is decided by its review's answer: no review, or an approval, runs
+        it; a denial gives it "Rejected by user."; feedback gives it that. A call
+        whose review is not answered yet stops the turn there, and the calls after it
+        wait too, so a call never runs before one the model put ahead of it. Each
+        result streams to the browser as that call's result.
+        """
         queue: asyncio.Queue = config["configurable"]["event_queue"]
-        last = state["messages"][-1]
+        calls, done = _turn(state["messages"])
+        reviews, answers = _stored_reviews(state)
         new_msgs: list[Message] = []
 
-        for tc in last.tool_calls:
-            result = await registry.dispatch(tc)
+        for position in range(done, len(calls)):
+            call = calls[position]
+            answer = _deciding_answer(position, reviews, answers)
+            if answer is None:
+                break
+            action = _decided_action(answer)
+            is_error = False
+            if action == "deny":
+                text = _REJECTED
+            elif action == "feedback":
+                text = (
+                    f"User feedback on {call.name}: {answer.get('feedback', '')}. "
+                    "Please revise your approach and try again."
+                )
+            else:
+                result = await registry.dispatch(call)
+                text, is_error = result.content, result.is_error
             await queue.put(AgentEvent(
                 type="tool_result",
-                name=result.name,
-                text=result.content,
-                is_error=result.is_error,
-                call_id=result.tool_call_id,
+                name=call.name,
+                text=text,
+                is_error=is_error,
+                call_id=call.id,
             ))
             new_msgs.append(Message(
-                role=Role.TOOL,
-                content=result.content,
-                tool_call_id=result.tool_call_id,
-                name=result.name,
+                role=Role.TOOL, content=text, tool_call_id=call.id, name=call.name
             ))
 
-        return {"messages": new_msgs}
+        # Nothing is written when the first call waits for its card: an empty update
+        # would still count towards the messages channel's next snapshot.
+        return {"messages": new_msgs} if new_msgs else {}
+
+    def _route_after_tools(state: GraphState) -> str:
+        calls, done = _turn(state["messages"])
+        return "call_model" if done >= len(calls) else "approval_gate"
 
     async def _final(state: GraphState, config: RunnableConfig) -> dict:
         queue: asyncio.Queue = config["configurable"]["event_queue"]
@@ -473,32 +458,23 @@ def build_graph(
 
     builder: StateGraph = StateGraph(GraphState)
     builder.add_node("call_model", _call_model)
-    builder.add_node("approval_gate", _approval_gate)
     builder.add_node("execute_tools", _execute_tools)
+    builder.add_node("approval_gate", _approval_gate)
     builder.add_node("final", _final)
     builder.add_node("error", _error)
-    builder.add_node("handle_rejection", _handle_rejection)
-    builder.add_node("refine", _refine)
 
     builder.add_edge(START, "call_model")
     builder.add_conditional_edges(
         "call_model",
         _route_after_model,
-        {"approval_gate": "approval_gate", "final": "final", "error": "error"},
+        {"execute_tools": "execute_tools", "final": "final", "error": "error"},
     )
     builder.add_conditional_edges(
-        "approval_gate",
-        _route_after_approval,
-        {
-            "approval_gate": "approval_gate",
-            "execute_tools": "execute_tools",
-            "handle_rejection": "handle_rejection",
-            "refine": "refine",
-        },
+        "execute_tools",
+        _route_after_tools,
+        {"call_model": "call_model", "approval_gate": "approval_gate"},
     )
-    builder.add_edge("handle_rejection", "call_model")
-    builder.add_edge("execute_tools", "call_model")
-    builder.add_edge("refine", "call_model")
+    builder.add_edge("approval_gate", "execute_tools")
     builder.add_edge("final", END)
     builder.add_edge("error", END)
 

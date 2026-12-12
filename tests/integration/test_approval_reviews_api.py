@@ -1,8 +1,8 @@
 """Several memory proposals in one turn, over the API: one review per resume.
 
 The graph-level rules are in tests/unit/test_approval_gate_reviews.py. This checks
-what a browser sees: each stream ends on the next proposal, no tool result appears
-until the last one is approved, and an answer counts only for the interrupt it names.
+what a browser sees: each stream carries the result of the call just answered and
+ends on the next proposal, and an answer counts only for the interrupt it names.
 """
 from __future__ import annotations
 
@@ -52,9 +52,7 @@ def _answer(response: httpx2.Response, action: str) -> dict:
     return {"interrupt_id": card.get("interrupt_id"), "decision": {"action": action}}
 
 
-async def test_each_proposal_of_a_turn_is_reviewed_before_any_tool_runs(
-    client_with_fake, monkeypatch
-):
+async def test_each_proposal_is_answered_on_its_own(client_with_fake, monkeypatch):
     client = _propose_two_memories(client_with_fake, monkeypatch)
 
     started = await client.post("/chat/stream", json={"message": "remember two things"})
@@ -68,8 +66,9 @@ async def test_each_proposal_of_a_turn_is_reviewed_before_any_tool_runs(
 
     assert [card["proposed"] for card in _interrupts(started)] == ["likes tea"]
     assert [card["proposed"] for card in _interrupts(after_first_approval)] == ["lives in Rome"]
-    assert "tool_result" not in _frame_types(after_first_approval)
-    assert _frame_types(after_second_approval).count("tool_result") == 2
+    assert _frame_types(after_first_approval).count("tool_result") == 1
+    assert _frame_types(after_first_approval)[-1] == "interrupt"
+    assert _frame_types(after_second_approval).count("tool_result") == 1
     assert _frame_types(after_second_approval)[-1] == "final"
 
 
@@ -77,7 +76,7 @@ async def test_an_answer_to_a_card_already_answered_is_refused(client_with_fake,
     """A second tab, or a retried request, approves the card that was just answered.
 
     It must not land on the next card, which nobody has seen yet: that one stays
-    pending, and the answer it then gets decides the turn.
+    pending, and the answer it then gets decides its own call.
     """
     client = _propose_two_memories(client_with_fake, monkeypatch)
     started = await client.post("/chat/stream", json={"message": "remember two things"})
@@ -92,8 +91,9 @@ async def test_an_answer_to_a_card_already_answered_is_refused(client_with_fake,
 
     assert again.status_code == 409
     assert second_card_denied.status_code == 200
-    # Both calls of the turn are rejected, the approved one included: nothing is saved.
-    assert _tool_results(second_card_denied) == ["Rejected by user.", "Rejected by user."]
+    # Only the second call is rejected: the first was approved, and its result came
+    # with the stream that answered it.
+    assert _tool_results(second_card_denied) == ["Rejected by user."]
 
 
 async def test_an_answer_that_names_no_interrupt_is_refused(client_with_fake, monkeypatch):

@@ -18,6 +18,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from langgraph.types import Command
 from psycopg import sql
 
 import _stores
@@ -56,15 +57,30 @@ _GUARD_TIMES = {
 
 
 class _GatedCalculator(CalculatorTool):
-    """A calculator whose calls wait for approval, so a thread can stop on one."""
+    """A calculator whose calls wait for approval, so a thread can stop on one.
 
-    def review(self, call: ToolCall) -> dict:
+    Only 1+1 runs unasked, so a turn can have a call that ran ahead of one that waits.
+    """
+
+    def review(self, call: ToolCall) -> dict | None:
+        if call.arguments == {"expression": "1+1"}:
+            return None
         return approval_review(call)
 
 
+def _calculator_calls(*calls: tuple[str, str]) -> LLMResponse:
+    """A reply that calls the calculator once for each (call id, expression)."""
+    return LLMResponse(
+        text="",
+        tool_calls=tuple(
+            ToolCall(id=call_id, name="calculator", arguments={"expression": expression})
+            for call_id, expression in calls
+        ),
+    )
+
+
 def _calculator_call(call_id: str) -> LLMResponse:
-    call = ToolCall(id=call_id, name="calculator", arguments={"expression": "2+2"})
-    return LLMResponse(text="", tool_calls=(call,))
+    return _calculator_calls((call_id, "2+2"))
 
 
 async def _converse(
@@ -73,7 +89,9 @@ async def _converse(
     questions: list[str],
     replies: list[LLMResponse],
     calculator: CalculatorTool | None = None,
+    answers: tuple[Command, ...] = (),
 ) -> None:
+    """Ask each question in turn, then give `answers` to the cards the last one stopped on."""
     registry = ToolRegistry()
     registry.register(calculator or CalculatorTool())
     graph = build_graph(
@@ -90,6 +108,9 @@ async def _converse(
             "max_iterations": 8,
         }
         await graph.ainvoke(state, config)
+    for answer in answers:
+        config = {"configurable": {"thread_id": thread_id, "event_queue": asyncio.Queue()}}
+        await graph.ainvoke(answer, config)
 
 
 async def _record_runs(store: RunStore) -> None:
@@ -448,18 +469,22 @@ async def _build_stopped_at_a_snapshot(settings: Settings, turns: int) -> None:
     """LONG, `turns` questions long, its last one waiting for a tool call's approval.
 
     A finished turn ends with one more checkpoint, so the last checkpoint holds the whole
-    list only when a thread stops mid-turn, as here when the gate is the 100th update.
+    list only when a thread stops right after the update that makes a snapshot. Here that
+    is the 100th: the last question has three calls, the first runs unasked, the second is
+    approved and its result is the update, and the third waits for its card. The questions
+    before it take two updates each, and the last takes four.
     """
     storage = await open_storage(settings)
     try:
         replies = [LLMResponse(text=f"answer {i}") for i in range(turns - 1)]
-        replies.append(_calculator_call("call-gate"))
+        replies.append(_calculator_calls(("c1", "1+1"), ("c2", "2+2"), ("c3", "3+3")))
         await _converse(
             storage.checkpointer,
             LONG,
             [f"question {i}" for i in range(turns)],
             replies,
             calculator=_GatedCalculator(),
+            answers=(Command(resume={"action": "approve"}),),
         )
         config = {"configurable": {"thread_id": LONG}}
         last = await storage.checkpointer.aget_tuple(config)
@@ -508,14 +533,15 @@ def test_a_thread_is_read_whole_before_at_and_after_a_snapshot(
 
 def test_a_thread_stopped_at_a_snapshot_is_read_whole(write_long_thread, capsys):
     """The last checkpoint then holds the list itself, in LangGraph's own wrapper."""
-    turns = MESSAGES_SNAPSHOT_EVERY // 2
+    turns = MESSAGES_SNAPSHOT_EVERY // 2 - 1  # see _build_stopped_at_a_snapshot
     write_long_thread(turns, _build_stopped_at_a_snapshot)
     _, out, _ = run(capsys, "thread", LONG, "--json")
     messages = json.loads(out)["messages"]
-    assert [m["content"] for m in messages[:-1]] == [
+    assert [m["content"] for m in messages[:-3]] == [
         text for i in range(turns - 1) for text in (f"question {i}", f"answer {i}")
     ] + [f"question {turns - 1}"]
-    assert [call["name"] for call in messages[-1]["tool_calls"]] == ["calculator"]
+    assert [call["name"] for call in messages[-3]["tool_calls"]] == ["calculator"] * 3
+    assert [m["content"] for m in messages[-2:]] == ["2", "4"]
 
 
 def test_long_tool_results_are_cut_unless_full():
