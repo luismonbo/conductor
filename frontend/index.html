@@ -2,6 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      Replies are model text rendered as HTML, and a model may have read a secret:
+      nothing in them may load from another site, or its URL could carry the secret
+      out with no click. Images, media, stylesheets and fonts come from this origin
+      only (inline styles stay: the app and Vite's dev server use them).
+      e2e/csp.spec.ts checks it.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="img-src 'self' data:; media-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Chat interface for the agent harness: run threads, review tool calls, and approve or deny agent actions." />

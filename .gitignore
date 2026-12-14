@@ -84,6 +84,8 @@ node_modules
 *.tsbuildinfo
 dist-ssr
 *.local
+# Playwright e2e output.
+/frontend/test-results/
 
 # Agent skills installed into frontend/ by the skills CLI: third-party copies.
 /frontend/.agents/
