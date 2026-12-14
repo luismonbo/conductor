@@ -101,6 +101,16 @@ class Settings(BaseSettings):
     wiki_blob_container: str = ""
     wiki_blob_prefix: str = ""  # optional folder inside the container, e.g. wiki/
 
+    # Coding agent: the workspace its file tools read, list and edit. Required by
+    # that agent, which does not start without it; it must be inside a git
+    # repository. Every path is resolved inside it and refused outside it, and
+    # .git, .env files and what git ignores are off-limits (adapters/tools/workspace.py).
+    coding_dir: str = ""
+    # Comma-separated paths in that workspace the agent may open although git
+    # ignores them, a trailing "/" for a folder: e.g. docs/,CLAUDE.md. .git and
+    # .env files stay off-limits.
+    coding_allow_ignored: str = ""
+
     # Checkpointer and run store (orchestration/storage.py): memory | sqlite | postgres.
     # The URL is the SQLite file, or for postgres a postgresql:// connection string:
     # a secret, which the production target gets from the Container App's environment.
