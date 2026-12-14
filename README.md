@@ -200,7 +200,8 @@ make web               # in a second terminal: the chat UI (after `pnpm -C front
 src/harness/
 ├── core/            ports and types: LLM, tools, memory, RAG, guard, wiki
 ├── adapters/        implementations: llm, tools, memory, guard, wiki, RAG ingestion, vector stores
-├── agents/          one folder per agent: default (tools, memory, RAG) and website (the public one)
+├── agents/          one folder per agent: default (tools, memory, RAG), website (the public one)
+│                    and coding (reads, lists and edits files in a local workspace)
 ├── orchestration/   the LangGraph loop, agent loading, the composition root, storage, retention
 ├── security/        the input guard, the egress filter, the visitor-facing texts
 ├── observability/   logging, tracing, token counting, the run store
