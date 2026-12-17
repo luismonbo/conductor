@@ -33,7 +33,7 @@ flowchart TD
     worker["Cloudflare Worker<br/>adds the API key,<br/>sets X-Visitor-IP"]
     subgraph aca["Azure Container Apps"]
         api["FastAPI<br/>key check, rate limit, input guard,<br/>egress filter on the way out"]
-        agentloop["LangGraph loop<br/>call_model → approval_gate → execute_tools"]
+        agentloop["LangGraph loop<br/>call_model → execute_tools ⇄ approval_gate"]
         purge["Daily purge job"]
     end
     subgraph foundry["Azure AI Foundry"]
@@ -60,9 +60,11 @@ library and the harness itself, so anything behind a port is swapped by configur
 
 ## Design decisions
 
-- **Approvals pause the graph.** A tool with `requires_approval = True` stops the run with
-  LangGraph's `interrupt()`, and the checkpointer keeps the paused state, so no request or worker
-  waits on a person. The answer can come minutes later, from another tab or after a restart:
+- **Approvals pause the graph.** A tool whose `review(call)` returns a card stops the run before
+  that call with LangGraph's `interrupt()`, and the checkpointer keeps the paused state, so no
+  request or worker waits on a person. Each such call gets its own card and its own answer, and a
+  turn's calls run in the order the model made them, so the ones behind a call that waits for its
+  card wait too. The answer can come minutes later, from another tab or after a restart:
   `POST /resume/{thread_id}` continues the run with approve, deny, or feedback for the model. An
   answer counts only for the interrupt it names, so a stale or repeated one gets 409 instead of
   deciding the wrong call.
@@ -178,12 +180,12 @@ curl -N localhost:8000/chat/stream -H "Authorization: Bearer $HARNESS_API_KEY" \
 ```
 
 The full stack, with real models through the LiteLLM proxy, Postgres and the chat UI, needs Docker
-and pnpm. In `.env`, set `HARNESS_API_KEY` and `HARNESS_INPUT_GUARD_ENABLED=false`, uncomment the
-LiteLLM block, and set `HARNESS_DEFAULT_MODEL` to a profile you can run: `ollama-gemma` after
-`ollama pull gemma4:e2b`, or `claude`, `gpt`, `gemini-flash` or `deepseek-flash` with that
-provider's key. `.env.example` turns on the public site's limits, with a smaller daily budget
-(33,000 tokens for all visitors); `HARNESS_MAX_MESSAGE_CHARS`, `HARNESS_MAX_OUTPUT_TOKENS` and
-`HARNESS_DAILY_TOKEN_BUDGET` at `0` turn them off.
+and pnpm. In `.env`, set `HARNESS_API_KEY`, `HARNESS_INPUT_GUARD_ENABLED=false` and
+`HARNESS_LLM_BACKEND=openai_compatible`, and set `HARNESS_DEFAULT_MODEL` to a profile you can run:
+`ollama-gemma` after `ollama pull gemma4:e2b`, or `claude`, `gpt`, `gemini-flash` or
+`deepseek-flash` with that provider's key. `.env.example` turns on the public site's limits, with a
+smaller daily budget (33,000 tokens for all visitors); `HARNESS_MAX_MESSAGE_CHARS`,
+`HARNESS_MAX_OUTPUT_TOKENS` and `HARNESS_DAILY_TOKEN_BUDGET` at `0` turn them off.
 
 ```bash
 cp .env.example .env   # then edit it as above
@@ -198,7 +200,8 @@ make web               # in a second terminal: the chat UI (after `pnpm -C front
 src/harness/
 ├── core/            ports and types: LLM, tools, memory, RAG, guard, wiki
 ├── adapters/        implementations: llm, tools, memory, guard, wiki, RAG ingestion, vector stores
-├── agents/          one folder per agent: default (tools, memory, RAG) and website (the public one)
+├── agents/          one folder per agent: default (tools, memory, RAG), website (the public one)
+│                    and coding (reads, lists and edits files in a local workspace)
 ├── orchestration/   the LangGraph loop, agent loading, the composition root, storage, retention
 ├── security/        the input guard, the egress filter, the visitor-facing texts
 ├── observability/   logging, tracing, token counting, the run store

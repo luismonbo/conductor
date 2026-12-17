@@ -22,10 +22,6 @@ class _Failing:
             parameters={"type": "object", "properties": {}},
         )
 
-    @property
-    def requires_approval(self) -> bool:
-        return False
-
     async def run(self, arguments: dict[str, Any]) -> str:
         raise self._exc
 

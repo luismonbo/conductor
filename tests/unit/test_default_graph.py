@@ -14,6 +14,7 @@ from langgraph.types import Command
 from harness.adapters.llm.fake import FakeLLMClient
 from harness.adapters.tools.calculator import CalculatorTool
 from harness.orchestration.loop import GraphState, build_graph
+from harness.core.tools.base import approval_review
 from harness.core.tools.registry import ToolRegistry
 from harness.core.types import AgentEvent, LLMResponse, Message, Role, ToolCall
 from harness.observability.token_accumulator import TokenAccumulator
@@ -75,9 +76,8 @@ def _base_state(max_iterations: int = 8) -> GraphState:
 def _registry_with_approvable() -> ToolRegistry:
     """Registry where calculator requires approval."""
     class ApprovableCalculator(CalculatorTool):
-        @property
-        def requires_approval(self) -> bool:
-            return True
+        def review(self, call: ToolCall) -> dict:
+            return approval_review(call)
 
     r = ToolRegistry()
     r.register(ApprovableCalculator())
@@ -142,7 +142,7 @@ async def test_iteration_limit_emits_error():
 
 @pytest.mark.asyncio
 async def test_approval_gate_passthrough_when_no_approval_needed():
-    """CalculatorTool has requires_approval=False — gate is transparent."""
+    """CalculatorTool asks for no approval — gate is transparent."""
     graph = _make_graph([
         LLMResponse(
             text="",

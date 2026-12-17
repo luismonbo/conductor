@@ -1,8 +1,8 @@
 """What the approval gate asks a human, and what one answer may let run.
 
-Every call that needs approval is reviewed before any call of its turn runs. An
-answer applies only to the review it was given for, whatever tools a restarted
-process registers, and never to a later turn.
+Each call that needs approval gets its own review, and calls run in the model's
+order. An answer decides only the call it was given for, whatever tools a restarted
+process registers, and never a call of a later turn.
 """
 from __future__ import annotations
 
@@ -16,16 +16,74 @@ from harness.adapters.llm.fake import FakeLLMClient
 from harness.adapters.memory.in_memory import InMemoryLongTerm
 from harness.adapters.tools.calculator import CalculatorTool
 from harness.adapters.tools.remember import RememberTool
+from harness.core.tools.base import approval_review
 from harness.core.tools.registry import ToolRegistry
-from harness.core.types import LLMResponse, Message, Role, ToolCall
-from harness.orchestration.loop import build_graph
+from harness.core.types import LLMResponse, Message, Role, ToolCall, ToolSpec
+from harness.orchestration.loop import _NO_RESULT, build_graph
 
 _APPROVE = Command(resume={"action": "approve"})
 _DENY = Command(resume={"action": "deny"})
 
 
 class _ApprovableCalculator(CalculatorTool):
-    requires_approval = True
+    def review(self, call: ToolCall) -> dict:
+        return approval_review(call)
+
+
+class _CustomReviewCalculator(CalculatorTool):
+    """A tool that shows the person its own card, not the generic one."""
+
+    def review(self, call: ToolCall) -> dict:
+        return {"mode": "custom", "detail": call.arguments["expression"]}
+
+
+class _AsksUnlessItIsOnePlusOne(CalculatorTool):
+    """Whether a call needs approval may depend on its arguments."""
+
+    def review(self, call: ToolCall) -> dict | None:
+        if call.arguments == {"expression": "1+1"}:
+            return None
+        return approval_review(call)
+
+
+class _CountingCalculator(CalculatorTool):
+    def __init__(self) -> None:
+        self.runs = 0
+
+    async def run(self, arguments: dict) -> str:
+        self.runs += 1
+        return await super().run(arguments)
+
+
+class _ToolNamed:
+    """A tool that only has a name: no review, so it asks for nothing."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name=self._name, description="x", parameters={"type": "object", "properties": {}}
+        )
+
+    async def run(self, arguments: dict) -> str:
+        return "ran"
+
+
+class _ReviewRaises(_ToolNamed):
+    def review(self, call: ToolCall) -> dict:
+        raise RuntimeError("review failed")
+
+
+def _approval_card(call_id: str) -> dict:
+    """The generic card for the calculator call `_calculate(call_id)`."""
+    return {
+        "mode": "approval",
+        "tool_calls": [
+            {"name": "calculator", "args": {"expression": "6*7"}, "call_id": call_id}
+        ],
+    }
 
 
 def _remember(call_id: str, text: str) -> ToolCall:
@@ -127,7 +185,7 @@ async def test_a_denied_proposal_does_not_reject_tool_calls_on_a_later_turn():
     assert _tool_results(result)["c2"] == "42"
 
 
-# --- Every call that needs approval is reviewed before any call runs ---------------
+# --- Each call that needs approval is reviewed and answered on its own --------------
 
 
 def _two_proposals(memory: InMemoryLongTerm):
@@ -155,30 +213,139 @@ async def test_every_remember_call_of_a_turn_is_proposed():
     ]
 
 
-async def test_proposals_are_written_only_once_every_one_of_the_turn_is_approved():
+async def test_an_approved_call_runs_before_the_next_card():
     memory = InMemoryLongTerm()
     graph = _two_proposals(memory)
     config = _config()
     await graph.ainvoke(_turn("remember two things"), config)
 
-    await graph.ainvoke(_APPROVE, config)
-    after_one_approval = await _remembered(memory)
+    after_first_approval = await graph.ainvoke(_APPROVE, config)
+    remembered_after_first_approval = await _remembered(memory)
     await graph.ainvoke(_APPROVE, config)
 
-    assert after_one_approval == set()
+    assert remembered_after_first_approval == {"likes tea"}
+    assert _pending(after_first_approval) == [
+        {"mode": "memory_proposal", "proposed": "lives in Rome", "call_id": "c2"}
+    ]
     assert await _remembered(memory) == {"likes tea", "lives in Rome"}
 
 
-async def test_denying_one_proposal_writes_none_of_the_turn():
+async def test_denying_a_call_rejects_only_that_call():
     memory = InMemoryLongTerm()
     graph = _two_proposals(memory)
     config = _config()
     await graph.ainvoke(_turn("remember two things"), config)
     await graph.ainvoke(_APPROVE, config)
 
-    await graph.ainvoke(_DENY, config)
+    result = await graph.ainvoke(_DENY, config)
 
-    assert await _remembered(memory) == set()
+    assert await _remembered(memory) == {"likes tea"}
+    assert "Remembered" in _tool_results(result)["c1"]
+    assert _tool_results(result)["c2"] == "Rejected by user."
+
+
+async def test_feedback_reaches_only_the_call_it_was_given_for():
+    graph = _graph(
+        [_calls(_calculate("c1"), _calculate("c2")), LLMResponse(text="Done.")],
+        InMemoryLongTerm(), _ApprovableCalculator(),
+    )
+    config = _config()
+    await graph.ainvoke(_turn("work it out twice"), config)
+    await graph.ainvoke(Command(resume={"action": "feedback", "feedback": "use 7*6"}), config)
+
+    result = await graph.ainvoke(_APPROVE, config)
+
+    results = _tool_results(result)
+    assert "use 7*6" in results["c1"]
+    assert results["c2"] == "42"
+
+
+# --- Calls run in the model's order -----------------------------------------------------
+
+
+async def test_calls_before_a_gated_call_run_before_its_card():
+    graph = _graph(
+        [_calls(_calculate("c1"), _remember("c2", "likes tea")), LLMResponse(text="Done.")],
+        InMemoryLongTerm(), CalculatorTool(),
+    )
+    config = _config()
+
+    first = await graph.ainvoke(_turn("work out 6*7 and remember I like tea"), config)
+
+    assert _pending(first) == [
+        {"mode": "memory_proposal", "proposed": "likes tea", "call_id": "c2"}
+    ]
+    assert _tool_results(first) == {"c1": "42"}
+    streamed = [(e.call_id, e.text) for e in _drain(config) if e.type == "tool_result"]
+    assert streamed == [("c1", "42")]
+
+
+def _remember_then_calculate():
+    """A turn whose first call waits for its card and whose second needs none."""
+    return _graph(
+        [_calls(_remember("c1", "likes tea"), _calculate("c2")), LLMResponse(text="Done.")],
+        InMemoryLongTerm(), CalculatorTool(),
+    )
+
+
+async def test_a_gated_call_holds_back_the_calls_after_it():
+    """In the model's order, so an edit that waits for its card is not run past by the
+    test run the model asked for after it."""
+    graph = _remember_then_calculate()
+    config = _config()
+    first = await graph.ainvoke(_turn("remember I like tea, then work out 6*7"), config)
+
+    result = await graph.ainvoke(_APPROVE, config)
+
+    assert "c2" not in _tool_results(first)
+    assert _tool_results(result)["c2"] == "42"
+
+
+async def test_calls_after_a_denied_call_still_run():
+    graph = _remember_then_calculate()
+    config = _config()
+    await graph.ainvoke(_turn("remember I like tea, then work out 6*7"), config)
+
+    result = await graph.ainvoke(_DENY, config)
+
+    assert _tool_results(result)["c1"] == "Rejected by user."
+    assert _tool_results(result)["c2"] == "42"
+
+
+async def test_a_call_waiting_for_its_card_writes_no_messages():
+    """Nothing ran, so nothing is written: an empty write would still count as an update
+    of the messages channel, and bring its next snapshot closer."""
+    graph = _build(
+        [_calls(_remember("c1", "likes tea")), LLMResponse(text="Done.")],
+        RememberTool(InMemoryLongTerm()),
+    )
+    config = _config()
+
+    await graph.ainvoke(_turn("remember I like tea"), config)
+
+    [before_the_tools_ran] = [
+        state async for state in graph.aget_state_history(config)
+        if state.next == ("execute_tools",)
+    ]
+    [tools] = before_the_tools_ran.tasks
+    assert "messages" not in (tools.result or {})
+
+
+async def test_a_turn_abandoned_midway_keeps_the_results_of_calls_that_ran():
+    """The person writes again while the turn waits on a card. The call that ran keeps
+    its result and the one that did not gets the placeholder, so the next model call
+    is sent a transcript a provider accepts."""
+    llm = FakeLLMClient(
+        [_calls(_calculate("c1"), _remember("c2", "likes tea")), LLMResponse(text="Okay.")]
+    )
+    graph = _build_on(llm, CalculatorTool(), RememberTool(InMemoryLongTerm()))
+    config = _config()
+    await graph.ainvoke(_turn("work out 6*7 and remember I like tea"), config)
+
+    await graph.ainvoke(_turn("never mind"), config)
+
+    sent = [(m.tool_call_id, m.content) for m in llm.calls[-1] if m.role == Role.TOOL]
+    assert sent == [("c1", "42"), ("c2", _NO_RESULT)]
 
 
 async def test_proposals_that_share_a_call_id_are_each_reviewed():
@@ -199,7 +366,7 @@ async def test_proposals_that_share_a_call_id_are_each_reviewed():
     assert _pending(after_one_approval) == [
         {"mode": "memory_proposal", "proposed": "lives in Rome", "call_id": "c1"}
     ]
-    assert await _remembered(memory) == set()
+    assert await _remembered(memory) == {"likes tea"}
 
 
 async def test_a_memory_proposal_does_not_cover_another_call_that_needs_approval():
@@ -221,50 +388,73 @@ async def test_a_memory_proposal_does_not_cover_another_call_that_needs_approval
             ],
         }
     ]
-    assert await _remembered(memory) == set()
+    assert await _remembered(memory) == {"likes tea"}
 
 
-async def test_an_approval_request_lists_every_call_of_the_turn():
+async def test_each_call_that_needs_approval_gets_its_own_review():
     graph = _graph(
         [_calls(_calculate("c1"), _calculate("c2")), LLMResponse(text="Done.")],
         InMemoryLongTerm(), _ApprovableCalculator(),
     )
-
-    result = await graph.ainvoke(_turn("work it out twice"), _config())
-
-    assert _pending(result) == [
-        {
-            "mode": "approval",
-            "tool_calls": [
-                {"name": "calculator", "args": {"expression": "6*7"}, "call_id": "c1"},
-                {"name": "calculator", "args": {"expression": "6*7"}, "call_id": "c2"},
-            ],
-        }
-    ]
-
-
-async def test_the_calls_run_only_once_every_review_of_the_turn_is_approved():
-    memory = InMemoryLongTerm()
-    three_reviews = _calls(
-        _remember("c1", "likes tea"), _remember("c2", "lives in Rome"), _calculate("c3")
-    )
-    graph = _graph(
-        [three_reviews, LLMResponse(text="Done.")], memory, _ApprovableCalculator()
-    )
     config = _config()
-    asked = [await graph.ainvoke(_turn("remember two things and work out 6*7"), config)]
-    for _ in range(2):
-        asked.append(await graph.ainvoke(_APPROVE, config))
-    written_before_the_last_approval = await _remembered(memory)
 
-    result = await graph.ainvoke(_APPROVE, config)
+    first = await graph.ainvoke(_turn("work it out twice"), config)
+    second = await graph.ainvoke(_APPROVE, config)
 
-    assert [[review["mode"] for review in _pending(r)] for r in asked] == [
-        ["memory_proposal"], ["memory_proposal"], ["approval"]
-    ]
-    assert written_before_the_last_approval == set()
-    assert _tool_results(result)["c3"] == "42"
-    assert await _remembered(memory) == {"likes tea", "lives in Rome"}
+    assert _pending(first) == [_approval_card("c1")]
+    assert _pending(second) == [_approval_card("c2")]
+
+
+# --- A tool supplies its own review ----------------------------------------------------
+
+
+async def test_a_tool_supplies_its_own_review():
+    graph = _build(
+        [_calls(_calculate("c1")), LLMResponse(text="Done.")], _CustomReviewCalculator()
+    )
+
+    result = await graph.ainvoke(_turn("work out 6*7"), _config())
+
+    assert _pending(result) == [{"mode": "custom", "detail": "6*7"}]
+
+
+async def test_a_call_whose_review_is_none_runs_without_asking():
+    one_plus_one = ToolCall(id="c1", name="calculator", arguments={"expression": "1+1"})
+    graph = _build(
+        [_calls(one_plus_one), LLMResponse(text="Done.")], _AsksUnlessItIsOnePlusOne()
+    )
+
+    result = await graph.ainvoke(_turn("what is 1+1?"), _config())
+
+    assert not result.get("__interrupt__")
+    assert _tool_results(result)["c1"] == "2"
+
+
+async def test_a_tool_named_remember_without_a_review_asks_nothing():
+    """The loop names no tool: `remember` is gated by its own review, not by its name."""
+    graph = _build(
+        [_calls(_remember("c1", "likes tea")), LLMResponse(text="Done.")], _ToolNamed("remember")
+    )
+
+    result = await graph.ainvoke(_turn("remember I like tea"), _config())
+
+    assert not result.get("__interrupt__")
+    assert _tool_results(result)["c1"] == "ran"
+
+
+async def test_a_review_that_raises_runs_nothing():
+    """A tool whose review fails must not leave the gate open: the run fails, and no
+    call of the turn has run, the ungated call before it included."""
+    calculator = _CountingCalculator()
+    risky = ToolCall(id="c2", name="risky", arguments={})
+    graph = _build([_calls(_calculate("c1"), risky)], calculator, _ReviewRaises("risky"))
+    config = _config()
+
+    with pytest.raises(RuntimeError, match="review failed"):
+        await graph.ainvoke(_turn("work out 6*7, then take the risk"), config)
+
+    assert calculator.runs == 0
+    assert [e for e in _drain(config) if e.type == "tool_result"] == []
 
 
 # --- An answer applies to the review it was given for -----------------------------
@@ -367,7 +557,7 @@ async def test_an_approval_from_an_abandoned_turn_does_not_cover_a_later_call():
     assert _pending(result) == [
         {"mode": "memory_proposal", "proposed": "has a cat", "call_id": "c1"}
     ]
-    assert await _remembered(memory) == set()
+    assert await _remembered(memory) == {"likes tea"}
 
 
 async def test_a_thread_saved_without_stored_reviews_is_still_asked():
@@ -389,6 +579,69 @@ async def test_a_thread_saved_without_stored_reviews_is_still_asked():
         {"mode": "memory_proposal", "proposed": "likes tea", "call_id": "c1"}
     ]
     assert await _remembered(memory) == set()
+
+
+# --- A thread paused by the version before per-call reviews --------------------------
+
+_OLD_REVIEWS = [
+    {"mode": "memory_proposal", "proposed": "likes tea", "call_id": "c1"},
+    _approval_card("c2"),
+]
+
+
+async def _paused_as_the_old_version_left_it(approved: int):
+    """A turn of two calls (a memory proposal, then a calculator call) whose thread is
+    as the version that asked one review after another left it: the reviews it stored,
+    each covering the whole turn, and how many of them were approved. No answers."""
+    memory = InMemoryLongTerm()
+    graph = _graph(
+        [_calls(_remember("c1", "likes tea"), _calculate("c2")), LLMResponse(text="Done.")],
+        memory, _ApprovableCalculator(),
+    )
+    config = _config()
+    await graph.ainvoke(_turn("remember I like tea and work out 6*7"), config)
+    await graph.aupdate_state(
+        config,
+        {"reviews": _OLD_REVIEWS, "answers": None, "reviews_approved": approved},
+        as_node="call_model",
+    )
+    asked = await graph.ainvoke(None, config)
+    return graph, config, memory, asked
+
+
+async def test_an_old_paused_thread_is_asked_the_card_it_was_paused_on():
+    *_, asked = await _paused_as_the_old_version_left_it(approved=1)
+
+    assert _pending(asked) == [_approval_card("c2")]
+
+
+async def test_an_old_turn_runs_nothing_until_every_one_of_its_cards_is_approved():
+    graph, config, memory, asked = await _paused_as_the_old_version_left_it(approved=0)
+
+    after_first_approval = await graph.ainvoke(_APPROVE, config)
+
+    assert _pending(asked) == [_OLD_REVIEWS[0]]
+    assert _pending(after_first_approval) == [_OLD_REVIEWS[1]]
+    assert "c1" not in _tool_results(after_first_approval)
+    assert await _remembered(memory) == set()
+
+
+async def test_denying_an_old_card_rejects_its_whole_turn():
+    graph, config, memory, _ = await _paused_as_the_old_version_left_it(approved=1)
+
+    result = await graph.ainvoke(_DENY, config)
+
+    assert _tool_results(result) == {"c1": "Rejected by user.", "c2": "Rejected by user."}
+    assert await _remembered(memory) == set()
+
+
+async def test_approving_the_last_old_card_runs_its_whole_turn():
+    graph, config, memory, _ = await _paused_as_the_old_version_left_it(approved=1)
+
+    result = await graph.ainvoke(_APPROVE, config)
+
+    assert await _remembered(memory) == {"likes tea"}
+    assert _tool_results(result)["c2"] == "42"
 
 
 # --- An answer the gate cannot read is a denial -------------------------------------
@@ -445,6 +698,63 @@ async def test_the_reply_to_a_denial_is_told_the_user_declined_and_nothing_was_d
     assert "Tell them it was not done" in notice.content
 
 
+def _two_proposals_on(llm: FakeLLMClient):
+    return _build_on(llm, RememberTool(InMemoryLongTerm()))
+
+
+def _two_proposals_then(reply: str) -> FakeLLMClient:
+    return FakeLLMClient(
+        [
+            _calls(_remember("c1", "likes tea"), _remember("c2", "lives in Rome")),
+            LLMResponse(text=reply),
+        ]
+    )
+
+
+async def test_the_reply_to_a_partly_declined_turn_is_told_which_calls_were_declined():
+    """With one of two proposals approved, a notice that everything was declined would
+    be false, and none lets the model say both were saved."""
+    llm = _two_proposals_then("Noted.")
+    graph = _two_proposals_on(llm)
+    config = _config()
+    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.ainvoke(_APPROVE, config)
+    await graph.ainvoke(_DENY, config)
+
+    notice = llm.calls[-1][-1]
+
+    assert notice.role == Role.SYSTEM
+    assert "Rejected by user." in notice.content
+    assert "as their results say" in notice.content
+
+
+async def test_the_notice_of_a_denial_and_feedback_does_not_say_the_other_call_ran():
+    """A call given feedback did not run either, so "the others ran" would be false."""
+    llm = _two_proposals_then("Noted.")
+    graph = _two_proposals_on(llm)
+    config = _config()
+    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.ainvoke(_DENY, config)
+    await graph.ainvoke(Command(resume={"action": "feedback", "feedback": "only the tea"}), config)
+
+    notice = llm.calls[-1][-1]
+
+    assert notice.role == Role.SYSTEM
+    assert "Rejected by user." in notice.content
+    assert "the others ran" not in notice.content
+
+
+async def test_a_turn_without_a_denial_gets_no_notice():
+    llm = _two_proposals_then("Noted.")
+    graph = _two_proposals_on(llm)
+    config = _config()
+    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.ainvoke(_APPROVE, config)
+    await graph.ainvoke(_APPROVE, config)
+
+    assert llm.calls[-1][-1].role != Role.SYSTEM
+
+
 async def test_the_notice_of_a_denial_is_sent_once_and_never_stored():
     llm = FakeLLMClient(
         [_calls(_remember("c1", "likes tea")), LLMResponse(text="Not saved."),
@@ -491,9 +801,12 @@ async def test_an_answer_streams_what_the_model_was_told_and_then_only_its_reply
     """Each call's outcome arrives as that call's result, and the reply is the model's
     text alone. A notice streamed as text ran into the reply, and the browser showed
     the reply twice: once behind the notice, once on its own."""
-    graph = _two_proposals(InMemoryLongTerm())
+    graph = _graph(
+        [_calls(_remember("c1", "likes tea")), LLMResponse(text="Noted.")],
+        InMemoryLongTerm(), CalculatorTool(),
+    )
     config = _config()
-    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.ainvoke(_turn("remember I like tea"), config)
     _drain(config)
 
     result = await graph.ainvoke(Command(resume=answer), config)

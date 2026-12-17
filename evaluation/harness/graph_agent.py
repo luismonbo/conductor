@@ -68,8 +68,8 @@ class GraphAgentAdapter:
 
         if (result or {}).get("__interrupt__"):
             raise RuntimeError(
-                "Graph interrupted (tool requires approval) — eval cases "
-                "can't exercise requires_approval tools yet."
+                "Graph interrupted (tool needs approval) — eval cases "
+                "can't exercise tools that need approval yet."
             )
 
         if self._trace is not None:

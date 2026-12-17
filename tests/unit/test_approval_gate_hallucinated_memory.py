@@ -47,7 +47,7 @@ async def test_still_interrupts_when_memory_tools_enabled():
     result = await _run(memory_tools=True)
     interrupts = result.get("__interrupt__")
     assert interrupts
-    # Must be the memory-approval branch specifically: `remember` also has
-    # requires_approval=True, so the generic approval branch would interrupt
-    # too (with mode "approval") and would mask a broken memory branch.
+    # Must be the memory proposal specifically: `remember`'s own review makes
+    # it. A generic approval card (mode "approval") would also interrupt, and
+    # would mask a tool whose review is not its own.
     assert interrupts[0].value["mode"] == "memory_proposal"

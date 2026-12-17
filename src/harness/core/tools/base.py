@@ -3,13 +3,14 @@
 A tool exposes a JSON-schema spec (handed to the model) and an async run().
 The agent never references a tool by name in code — it asks the ToolRegistry
 for specs and dispatches results by id. Adding a tool is adding a file plus a
-registration call; the agent loop is never edited.
+registration call; the agent loop is never edited. A tool whose calls may need a
+person's approval first also has a review(): see ApprovalTool.
 """
 from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
-from harness.core.types import ToolSpec
+from harness.core.types import ToolCall, ToolSpec
 
 
 class ToolError(Exception):
@@ -28,13 +29,30 @@ class Tool(Protocol):
     @property
     def spec(self) -> ToolSpec: ...
 
-    @property
-    def requires_approval(self) -> bool:
-        """True for mutating tools that require human approval before execution."""
-        return False
-
     async def run(self, arguments: dict[str, Any]) -> str:
         """Execute and return a string result. Raise ToolError for a failure the
         model should read; the registry masks any other exception, so one bad
         tool can't crash the agent loop or leak its internals."""
         ...
+
+
+@runtime_checkable
+class ApprovalTool(Tool, Protocol):
+    """A tool whose calls may need a person's approval before they run.
+
+    The loop asks review() once for each call, when the model makes it. It returns
+    the payload a person answers, which the UI renders as a card (it carries a
+    "mode"), or None when this call may run without asking, so whether a call needs
+    approval can depend on its arguments. approval_review() builds the generic card.
+    A tool without review() never asks.
+    """
+
+    def review(self, call: ToolCall) -> dict[str, Any] | None: ...
+
+
+def approval_review(call: ToolCall) -> dict[str, Any]:
+    """The generic card for `call`: the tool's name and the arguments it was given."""
+    return {
+        "mode": "approval",
+        "tool_calls": [{"name": call.name, "args": call.arguments, "call_id": call.id}],
+    }
