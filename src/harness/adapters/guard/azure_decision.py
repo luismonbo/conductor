@@ -1,13 +1,13 @@
-"""Microsoft-Decision-1 adapter for the input guard's GuardClassifier port.
+"""Microsoft-Decision adapter for the input guard's GuardClassifier port.
 
 One request per message to the Foundry resource's decision endpoint
 (POST {endpoint}/providers/microsoft/v1/systemone): every question (the checks
 and the language questions) becomes a `noul` question whose true/false criteria
 carry its definition and examples as text, the shape Microsoft documents. `deployment` is the Foundry
-deployment name, not the model name. The response names only the model family
-(`microsoft-decision-1`), so the version is pinned on the deployment: thresholds
-are calibrated against one version, and a deployment that auto-upgrades can move
-underneath them.
+deployment name, not the model name. The response names the model
+(`microsoft-decision-1.1`) but not its version, so the version is pinned on the
+deployment: thresholds are calibrated against one version, and a deployment
+that auto-upgrades can move underneath them.
 
 Auth is exactly one of the resource's api key (local development) or a bearer
 token provider (the Container App's managed identity), as in the LLM adapter.

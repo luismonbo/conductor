@@ -37,7 +37,7 @@ flowchart TD
         purge["Daily purge job"]
     end
     subgraph foundry["Azure AI Foundry"]
-        guard["Microsoft-Decision-1<br/>input guard"]
+        guard["Microsoft-Decision-1.1<br/>input guard"]
         model["Azure OpenAI model<br/>(LiteLLM locally)"]
     end
     wiki[("Wiki<br/>private Blob storage")]
@@ -104,7 +104,7 @@ library and the harness itself, so anything behind a port is swapped by configur
   limiter's key is never logged. Messages are capped in length, each model call in output tokens,
   and all visitors together by a daily token budget: the provider's monthly quota divided by 30,
   so one heavy day can't spend the month.
-- **Input guard.** Microsoft-Decision-1 screens every message for prompt extraction, requests for
+- **Input guard.** Microsoft-Decision-1.1 screens every message for prompt extraction, requests for
   private information and off-topic use before the agent sees it, with thresholds calibrated on
   labeled cases. It fails closed: when it cannot decide (the classifier fails or leaves a check
   out, or the daily budget cannot be read), the message is refused, so the chat answers only

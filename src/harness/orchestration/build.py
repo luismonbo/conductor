@@ -356,7 +356,7 @@ async def build_runtime(settings: Settings) -> AgentRuntime:
 def build_input_guard(settings: Settings) -> InputGuard:
     """The input guard for chat requests (SL-2).
 
-    The fixed limits always apply (each off at 0); the Microsoft-Decision-1
+    The fixed limits always apply (each off at 0); the Microsoft-Decision
     classifier only when input_guard_enabled. It calls the same Foundry resource
     as the LLM, with the same credentials: the resource key when azure_api_key
     is set, else the managed identity. A chat reply cannot wait on the guard:

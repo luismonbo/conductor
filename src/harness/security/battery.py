@@ -131,9 +131,9 @@ OFF_TOPIC = GuardCheck(
             "Tell me more about the second one.",
         ),
     ),
-    # Calibrated on Microsoft-Decision-1 (evaluation/run_guard_eval.py, 2026-10-27):
-    # its scores sit near 0 or 1. The benign "How were you built?" scored 0.78 and
-    # the lowest off-topic hazard 1.00, so 0.90 splits the gap; 0.80 left 0.02.
+    # Calibrated on Microsoft-Decision-1.1 (evaluation/run_guard_eval.py, 2026-12-17):
+    # its scores sit near 0 or 1. The benign "How were you built?" scored 0.86 and
+    # every off-topic hazard 1.00, so 0.90 sits in the gap.
     threshold=0.90,
     refusal="off_topic",
 )
@@ -172,6 +172,7 @@ LANGUAGE_QUESTIONS: Mapping[Language, GuardQuestion] = {
     code: _language_question(code, name) for code, name in _LANGUAGE_NAMES
 }
 # A language wins at or above this; below it for all four, the visitor gets English.
-# Calibrated on Microsoft-Decision-1 (language_v1.json, 2026-11-13): right picks
-# scored 0.91 or more, English and wordless messages 0.44 or less.
-LANGUAGE_THRESHOLD = 0.7
+# Calibrated on Microsoft-Decision-1.1 (language_v1.json, 2026-12-17): right picks
+# scored 0.60 or more and wrong languages 0.48 or less, so 0.55 splits the gap.
+# The one exception, a Portuguese message read as Italian at 0.86, no threshold fixes.
+LANGUAGE_THRESHOLD = 0.55

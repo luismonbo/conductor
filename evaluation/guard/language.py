@@ -19,7 +19,7 @@ CaseKind = Literal["question", "short", "none", "after_reply", "neighbour"]
 _KINDS = frozenset(get_args(CaseKind))
 _GATED = frozenset({"question", "short"})
 
-# 39 of 44 passes and 38 fails: py3langid, the local detector Decision-1
+# 39 of 44 passes and 38 fails: py3langid, the local detector the guard
 # replaced, got 39 of the same 44 messages right.
 MIN_RIGHT_SHARE = 0.88
 
