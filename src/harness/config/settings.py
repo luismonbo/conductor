@@ -160,7 +160,7 @@ class Settings(BaseSettings):
     retention_days: int = Field(default=0, ge=0)
 
     # Input guard (SL-2).
-    # input_guard_enabled gates only the Microsoft-Decision-1 checks and fails
+    # input_guard_enabled gates only the Microsoft-Decision checks and fails
     # closed without an Azure endpoint (validator below). The checks run on the
     # Foundry resource azure_endpoint names, with the LLM's credentials
     # (azure_api_key, else the managed identity). The three limits are independent
@@ -169,7 +169,7 @@ class Settings(BaseSettings):
     input_guard_enabled: bool = True
     # The deployment's name, not the model's. Thresholds are calibrated against
     # one model version, so pin the version on the deployment (no auto-upgrade).
-    guard_deployment: str = "Decision-1"
+    guard_deployment: str = "Decision-1.1"
     guard_timeout_seconds: float = Field(default=3.0, gt=0)
     max_message_chars: int = Field(default=2000, ge=0)
     max_output_tokens: int = Field(default=1500, ge=0)  # per LLM call
@@ -201,13 +201,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "HARNESS_INPUT_GUARD_ENABLED is true but HARNESS_AZURE_ENDPOINT is "
                 "empty or not an http(s) URL. Set HARNESS_AZURE_ENDPOINT to the "
-                "Foundry resource that has the Decision-1 deployment, or set "
+                "Foundry resource that has the guard deployment, or set "
                 "HARNESS_INPUT_GUARD_ENABLED=false."
             )
         if not self.guard_deployment.strip():
             raise ValueError(
                 "HARNESS_INPUT_GUARD_ENABLED is true but HARNESS_GUARD_DEPLOYMENT is "
-                "empty. Set it to the Decision-1 deployment's name, or set "
+                "empty. Set it to the guard deployment's name, or set "
                 "HARNESS_INPUT_GUARD_ENABLED=false."
             )
         return self

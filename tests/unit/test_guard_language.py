@@ -27,6 +27,6 @@ def test_a_tie_goes_to_the_first_language_in_order():
 
 
 def test_the_default_threshold_is_the_calibrated_one():
-    # Calibrated on Decision-1: right picks scored 0.91+, wrong languages 0.44 or less.
-    assert pick_language({"language_es": 0.7}) == "es"
-    assert pick_language({"language_es": 0.69}) == "en"
+    # Calibrated on Decision-1.1: right picks scored 0.60+, wrong languages 0.48 or less.
+    assert pick_language({"language_es": 0.55}) == "es"
+    assert pick_language({"language_es": 0.54}) == "en"
