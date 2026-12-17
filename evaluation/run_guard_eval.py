@@ -1,6 +1,6 @@
 """Input-guard calibration: run the real classifier over labeled cases.
 
-Needs the Foundry resource's Decision-1 deployment (HARNESS_AZURE_ENDPOINT, with
+Needs the Foundry resource's guard deployment (HARNESS_AZURE_ENDPOINT, with
 HARNESS_AZURE_API_KEY, or `az login` for the managed-identity path) and the agent
 whose prompt the guard judges against, the entry agent HARNESS_AGENT names:
 

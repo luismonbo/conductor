@@ -2,7 +2,7 @@
 
 Pure types and a Protocol — nothing here imports a vendor SDK. The policy that
 turns probabilities into allow/block lives in harness.security.input_guard;
-the Microsoft-Decision-1 adapter lives in harness.adapters.guard.azure_decision.
+the Microsoft-Decision adapter lives in harness.adapters.guard.azure_decision.
 """
 from __future__ import annotations
 

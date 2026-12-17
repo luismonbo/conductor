@@ -59,7 +59,7 @@ def test_guard_off_needs_no_endpoint_or_deployment(clean_env):
 
 def test_guard_and_limit_defaults(clean_env):
     s = Settings(_env_file=None, api_key="test-key", input_guard_enabled=False)
-    assert s.guard_deployment == "Decision-1"
+    assert s.guard_deployment == "Decision-1.1"
     assert s.guard_timeout_seconds == 3.0
     assert s.max_message_chars == 2000
     assert s.max_output_tokens == 1500
