@@ -43,12 +43,11 @@ def _run_import(tmp_path: Path, src_path: str, extra_env: dict) -> subprocess.Co
     runner.write_text(
         "import pkg.mod\nimport os\nprint(os.environ.get('HARNESS_TARGET', ''))\n"
     )
-    # Strip HARNESS_TARGET inherited from the parent pytest process — earlier
-    # tests importing pymilvus (which calls load_dotenv() itself) can leave
-    # the real repo's .env values sitting in this process's os.environ, and
-    # override=False would then preserve that stale value over the fake
-    # .env this test just wrote.
-    clean_env = {k: v for k, v in os.environ.items() if k != "HARNESS_TARGET"}
+    # Strip what the parent pytest process passes down: HARNESS_TARGET, which a shell
+    # may export (override=False would preserve it over the fake .env this test just
+    # wrote), and the variable with which tests/conftest.py switches load_dotenv off.
+    inherited = ("HARNESS_TARGET", "PYTHON_DOTENV_DISABLED")
+    clean_env = {k: v for k, v in os.environ.items() if k not in inherited}
     return subprocess.run(
         [sys.executable, str(runner)],
         capture_output=True,

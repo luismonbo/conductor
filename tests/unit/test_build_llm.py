@@ -10,11 +10,9 @@ from harness.orchestration.build import build_llm
 
 
 def test_build_llm_selects_openai_compatible():
-    # default_model must be pinned explicitly, not left to field-default
-    # omission: pymilvus calls load_dotenv() on import as a side effect,
-    # which can leak the real .env's HARNESS_DEFAULT_MODEL into os.environ
-    # for the rest of the process — _env_file=None only disables the file
-    # source, not the OS-environment source pydantic-settings also reads.
+    # default_model is pinned, not left to the field default: _env_file=None only
+    # disables the file source, not the OS-environment source pydantic-settings
+    # also reads.
     settings = Settings(
         _env_file=None,
         llm_backend="openai_compatible",

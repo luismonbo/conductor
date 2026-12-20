@@ -25,6 +25,7 @@ from harness.core.rag.document import Chunk
 from harness.orchestration.build import build_vector_store
 from tests.conftest import POSTGRES_DSN as _PG_DSN, require_postgres as _require_postgres
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 _VOCABULARY = ("encoder", "decoder", "attention")
 DIM = 1 + len(_VOCABULARY)
 TRANSFORMERS = "papers/aaaa000000000001"
@@ -422,12 +423,17 @@ def test_grpc_info_logs_are_off_before_grpc_loads():
     it loads; setting it any later has no effect."""
     env = {key: value for key, value in os.environ.items() if key != "GRPC_VERBOSITY"}
     quiet = subprocess.run(
-        [sys.executable, "-c", _GRPC_SPY], env=env, capture_output=True, text=True
+        [sys.executable, "-c", _GRPC_SPY],
+        env=env,
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
     )
     assert quiet.stdout.strip() == "ERROR", quiet.stderr[-2000:]
     asked = subprocess.run(
         [sys.executable, "-c", _GRPC_SPY],
         env={**env, "GRPC_VERBOSITY": "DEBUG"},
+        cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
     )

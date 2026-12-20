@@ -11,6 +11,13 @@ what search filters query.
 from __future__ import annotations
 
 import json
+import os
+
+# Milvus Lite runs its gRPC server inside this process, and with gRPC's fork handlers on
+# (the default), a fork while its threads work, such as the coding agent's `git`, can kill
+# the child with SIGTRAP. Nothing here uses gRPC in a forked child. gRPC reads the setting
+# as pymilvus loads it, so it is set before the import; one already in the environment wins.
+os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "0")
 
 from pymilvus import DataType, MilvusClient
 

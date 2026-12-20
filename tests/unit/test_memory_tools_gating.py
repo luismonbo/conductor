@@ -54,8 +54,7 @@ async def _offered_tools(monkeypatch, **overrides) -> set[str]:
         _env_file=None,
         api_key="x",
         rag_vector_store_backend="in_memory",
-        # Pinned so the test never depends on a memory backend a local .env
-        # put into os.environ (main.py's load_dotenv copies it there).
+        # Pinned so the test never depends on a memory backend exported in the shell.
         memory_backend="in_memory",
         **overrides,
     )
@@ -68,8 +67,8 @@ async def _offered_tools(monkeypatch, **overrides) -> set[str]:
 
 
 async def test_model_is_not_offered_memory_tools_by_default(monkeypatch):
-    # .env / load_dotenv may have put the opt-in into os.environ; the public
-    # default is what is under test, so remove it.
+    # A shell may export the opt-in; the public default is what is under test, so
+    # remove it.
     monkeypatch.delenv("HARNESS_MEMORY_TOOLS_ENABLED", raising=False)
     offered = await _offered_tools(monkeypatch)
     assert {"remember", "recall"}.isdisjoint(offered)
