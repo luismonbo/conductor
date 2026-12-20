@@ -14,7 +14,7 @@ import harness.api.main as _main
 import harness.orchestration.build as build_module
 from harness.adapters.llm.fake import FakeLLMClient
 from harness.core.types import LLMResponse, ToolCall
-from tests.integration.conftest import sse_frames, thread_id_from
+from tests.integration.conftest import HeldLLM, sse_frames, thread_id_from
 
 
 def _frame_types(response: httpx2.Response) -> list[str]:
@@ -86,26 +86,11 @@ async def test_a_run_cancelled_before_its_first_step_does_not_hold_its_thread():
         pass
 
 
-class _HeldLLM(FakeLLMClient):
-    """Says "hi", but every call first waits until `release` is set."""
-
-    def __init__(self) -> None:
-        super().__init__([LLMResponse(text="hi")], repeat_last=True)
-        self.started = asyncio.Event()
-        self.release = asyncio.Event()
-
-    async def stream(self, messages, tools=None, model=None):
-        self.started.set()
-        await self.release.wait()
-        async for chunk in super().stream(messages, tools=tools, model=model):
-            yield chunk
-
-
 async def test_a_message_to_a_thread_whose_reply_is_still_running_is_refused(
     client_with_fake, monkeypatch
 ):
     client, _ = client_with_fake
-    llm = _HeldLLM()
+    llm = HeldLLM()
     monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
     # ASGITransport returns nothing until a run ends, so the first chat runs as a
     # task, and the sid cookie is set first: the held response's cookie can't arrive.

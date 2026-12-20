@@ -1,6 +1,7 @@
 """Integration test fixtures — clear module-level app state between tests."""
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx2
@@ -95,3 +96,19 @@ def sse_frames(resp: httpx2.Response) -> list[dict]:
 
 def thread_id_from(resp: httpx2.Response) -> str:
     return sse_frames(resp)[0]["thread_id"]
+
+
+class HeldLLM(FakeLLMClient):
+    """Says "hi", but every call first waits until `release` is set: a run that is
+    still in flight for as long as a test needs it to be."""
+
+    def __init__(self) -> None:
+        super().__init__([LLMResponse(text="hi")], repeat_last=True)
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def stream(self, messages, tools=None, model=None):
+        self.started.set()
+        await self.release.wait()
+        async for chunk in super().stream(messages, tools=tools, model=model):
+            yield chunk

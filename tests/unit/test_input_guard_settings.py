@@ -5,8 +5,8 @@ import pytest
 
 from harness.config.settings import Settings
 
-# main.py's load_dotenv() and pymilvus can copy the real .env into os.environ
-# during a test session, so every test of a default deletes the keys it reads.
+# Settings reads os.environ even with _env_file=None, so every test of a default
+# deletes the keys it reads: one exported in the shell would change it.
 _GUARD_ENV = [
     "HARNESS_INPUT_GUARD_ENABLED",
     "HARNESS_AZURE_ENDPOINT",

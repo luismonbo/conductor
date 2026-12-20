@@ -19,8 +19,8 @@ LANGUAGE_IDS = ("language_es", "language_it", "language_fr", "language_de")
 
 @pytest.fixture(autouse=True)
 def _no_ambient_azure_env(monkeypatch):
-    # main.py's load_dotenv() can copy the real .env into os.environ during a
-    # session, and Settings reads os.environ even with _env_file=None.
+    # Settings reads os.environ even with _env_file=None: one exported in the shell
+    # would change what these tests build.
     for name in ("HARNESS_AZURE_API_KEY", "HARNESS_AZURE_ENDPOINT", "HARNESS_GUARD_DEPLOYMENT"):
         monkeypatch.delenv(name, raising=False)
 
