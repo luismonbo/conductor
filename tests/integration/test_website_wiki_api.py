@@ -36,7 +36,7 @@ async def website_app(monkeypatch, tmp_path):
     monkeypatch.setenv("HARNESS_SHOW_TOOL_DETAILS", "false")
     monkeypatch.setenv("HARNESS_WIKI_DIR", str(_write_wiki(tmp_path)))
     fake = FakeLLMClient([_READ_INDEX, _READ_PAGE, _ANSWER])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
     transport = httpx2.ASGITransport(app=_main.app)
     async with httpx2.AsyncClient(
         transport=transport,

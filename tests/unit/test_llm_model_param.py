@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 from harness.adapters.llm.fake import FakeLLMClient
 from harness.adapters.llm.openai_compatible import OpenAICompatibleClient
-from harness.adapters.llm.parsers import NativeToolCallParser
 from harness.core.types import LLMResponse, Message, Role
 
 
@@ -24,7 +23,7 @@ def _client_with_recorder():
     sdk = SimpleNamespace(chat=SimpleNamespace(completions=completions))
     client = OpenAICompatibleClient(
         base_url="http://x/v1", model="default-model",
-        parser=NativeToolCallParser(), client=sdk,
+        client=sdk,
     )
     return client, completions
 

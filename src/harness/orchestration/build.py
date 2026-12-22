@@ -18,7 +18,6 @@ import yaml
 
 from harness.adapters.chunking.structure_aware import StructureAwareChunker
 from harness.adapters.embedding.fake import FakeEmbedder
-from harness.adapters.llm.parsers import NativeToolCallParser, PromptedToolCallParser
 from harness.adapters.memory.in_memory import InMemoryLongTerm
 from harness.adapters.wiki.azure_blob import AzureBlobWikiSource
 from harness.adapters.wiki.local import LocalWikiSource
@@ -26,7 +25,6 @@ from harness.adapters.wiki.pages import build_wiki
 from harness.agents.definition import AgentDefinition, ToolDeps
 from harness.config.settings import Settings
 from harness.core.llm.client import LLMClient
-from harness.core.llm.tool_parsing import ToolCallParser
 from harness.core.memory.store import LongTermMemory
 from harness.core.rag.ingest import IngestionPipeline
 from harness.core.rag.ports import Embedder, Retriever as RetrieverPort, VectorStore
@@ -37,13 +35,7 @@ from harness.orchestration.storage import Storage, open_storage
 from harness.security.input_guard import GuardLimits, InputGuard
 
 
-def build_parser(settings: Settings) -> ToolCallParser:
-    if settings.tool_parser == "prompted":
-        return PromptedToolCallParser()
-    return NativeToolCallParser()
-
-
-def build_llm(settings: Settings, parser: ToolCallParser) -> LLMClient:
+def build_llm(settings: Settings) -> LLMClient:
     if settings.llm_backend == "azure":
         from harness.adapters.llm.azure_openai import AzureOpenAIClient
 
@@ -51,7 +43,6 @@ def build_llm(settings: Settings, parser: ToolCallParser) -> LLMClient:
             deployment=settings.azure_deployment,
             endpoint=settings.azure_endpoint,
             api_version=settings.azure_api_version,
-            parser=parser,
             api_key=settings.azure_api_key or None,
             max_output_tokens=settings.max_output_tokens,
             reasoning_effort=settings.azure_reasoning_effort or None,
@@ -62,7 +53,6 @@ def build_llm(settings: Settings, parser: ToolCallParser) -> LLMClient:
         return OpenAICompatibleClient(
             base_url=settings.llm_base_url,
             model=settings.default_model or settings.llm_model,
-            parser=parser,
             api_key=settings.llm_api_key,
             max_output_tokens=settings.max_output_tokens,
         )
@@ -211,7 +201,7 @@ def build_rag_pipeline(
 ) -> RagPipeline:
     vector_store = build_vector_store(settings, vector_store_backend)
     retriever = build_retriever(settings, vector_store)
-    llm = build_llm(settings, build_parser(settings))
+    llm = build_llm(settings)
     # RagPipeline's constructor is nominally typed to the concrete Retriever
     # (see harness.core.rag.serve); build_retriever's return type is the
     # protocol (RetrieverPort) because it may also return a DiversifiedRetriever.
@@ -311,7 +301,7 @@ def build_agent(
 
     definition = load_agent(name or settings.agent)
     return build_graph(
-        build_llm(settings, build_parser(settings)),
+        build_llm(settings),
         checkpointer,
         registry=definition.tools(build_tool_deps(settings, long_term)),
         system_prompt=definition.prompt,

@@ -11,6 +11,23 @@ import os
 # taking effect.
 os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
 
+# Milvus Lite runs its gRPC servers inside this process and keeps them until it exits. With
+# gRPC's fork handlers on (the default), a fork while their threads work, as every `git` of
+# test_file_tools.py is, can kill the child before it execs ("died with SIGTRAP"; a stress
+# run lost about 1 child in 200). Nothing here uses gRPC in a forked child. gRPC reads the
+# variable as pymilvus loads it, so it comes first; the Milvus store sets the same default
+# for the app. test_suite_isolation.py checks it.
+os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "0")
+
+# No test sees the developer's .env. load_dotenv() with no path copies the nearest .env
+# above the calling file into os.environ for the rest of the run, and harness.api.main and
+# pymilvus both call it when imported, so the first import of either would hand every later
+# test the developer's settings (HARNESS_AGENT=website, a wiki, the guard on...). python-dotenv
+# skips the call under this variable, which subprocesses inherit. The other reader,
+# Settings(env_file=".env"), is closed by _empty_working_directory below.
+# test_suite_isolation.py fails if either stops taking effect.
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+
 import functools
 import logging
 import types
@@ -29,6 +46,17 @@ from harness.observability.logging_setup import _PRIVATE_AT_DEBUG, _VISITOR_IP_A
 
 # The loggers whose levels configure_logging (run by the app's startup) sets.
 _CONFIGURED_LOGGERS = ("harness", *_PRIVATE_AT_DEBUG, *_VISITOR_IP_AT_WARNING)
+
+
+@pytest.fixture(autouse=True)
+def _empty_working_directory(tmp_path, monkeypatch):
+    """Every test starts in an empty folder of its own, not the repo root.
+
+    Settings reads ".env" from the working directory, and so do get_settings() and the
+    check for removed variables: the repo root holds the developer's. A test that needs
+    a .env writes one here; one that needs the repo's files names them by absolute path.
+    """
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture(autouse=True)

@@ -22,14 +22,14 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
-from langgraph.types import Command
+from langgraph.types import Command, Durability
 from slowapi.errors import RateLimitExceeded
 
 from harness.api.auth import require_api_key
 from harness.api.rate_limit import default_limit, limiter, strict_limit
 from harness.api.session import attach as attach_session_cookie, read_or_mint
-from harness.api.schemas import ChatRequest, ResumeRequest
-from harness.config.settings import get_settings
+from harness.api.schemas import ChatRequest, ResumeDecision, ResumeRequest
+from harness.config.settings import Settings, get_settings
 from harness.core.llm.errors import ContentFiltered
 from harness.core.types import AgentEvent, Message, Role
 from harness.observability.logging_setup import configure_logging
@@ -416,11 +416,12 @@ async def _run_graph(
     accumulator: TokenAccumulator,
     stopped_reason_holder: list[str],
     run_store: RunStore,
+    durability: Durability | None = None,
 ) -> None:
     # The visitor's language, for an error sentence (VisitorLanguage says why it's wrapped).
     language = configured_language(config.get("configurable") or {})
     try:
-        result = await graph.ainvoke(invoke_arg, config)
+        result = await graph.ainvoke(invoke_arg, config, durability=durability)
         # Surface any interrupt payloads AFTER ainvoke returns so that resume
         # reruns of the same node don't fire a duplicate interrupt event into
         # the new SSE stream.
@@ -634,6 +635,27 @@ async def resume_run(request: Request, thread_id: str, req: ResumeRequest, _auth
         return await _start_resume(request, thread_id, req, start)
 
 
+def _refuse_unscreened_feedback(decision: ResumeDecision, settings: Settings) -> None:
+    """422 for feedback that would reach the model without the screening a message gets.
+
+    Feedback is free text the model reads, as a chat message is, but /resume has no
+    input guard: where the guard is on, feedback is refused, and so is feedback longer
+    than a message may be. An approval or a denial carries no text and always passes.
+    Refused before the run starts, so the call stays unrun and its card pending.
+    """
+    if decision.feedback is None:
+        return
+    if settings.input_guard_enabled:
+        raise HTTPException(
+            status_code=422, detail="feedback is refused while the input guard is on"
+        )
+    limit = settings.max_message_chars
+    if limit and len(decision.feedback) > limit:
+        raise HTTPException(
+            status_code=422, detail=f"feedback is longer than {limit} characters"
+        )
+
+
 async def _start_resume(
     request: Request, thread_id: str, req: ResumeRequest, start: _StartRun
 ) -> StreamingResponse:
@@ -641,6 +663,7 @@ async def _start_resume(
     runtime = await _get_runtime()
     settings = runtime.settings
     graph = runtime.graph
+    _refuse_unscreened_feedback(req.decision, settings)
     # Only a run paused on an interrupt can be resumed. Resuming a thread whose
     # last step was cancelled or failed would re-run the model, outside the
     # input guard's limits.
@@ -670,9 +693,14 @@ async def _start_resume(
     )
 
     # Keyed by the interrupt's id, the decision reaches that interrupt and no other.
+    # "sync" saves each step before the next starts. By default LangGraph saves a step
+    # while the next one runs, so the call this answer approves would run before the
+    # answer was saved, and run again if the save failed and the card were answered once
+    # more. Chat runs keep the default: no approved call runs in them.
     task = start(_run_graph(
-        graph, Command(resume={req.interrupt_id: req.decision}), config,
-        thread_id, run_id, event_queue, accumulator, stopped_reason_holder, run_store,
+        graph, Command(resume={req.interrupt_id: req.decision.model_dump(exclude_none=True)}),
+        config, thread_id, run_id, event_queue, accumulator, stopped_reason_holder, run_store,
+        durability="sync",
     ))
 
     return StreamingResponse(

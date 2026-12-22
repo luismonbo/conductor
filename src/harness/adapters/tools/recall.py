@@ -9,11 +9,23 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import Field
+
+from harness.adapters.tools.arguments import (
+    NonBlankText,
+    ToolArguments,
+    parameters_of,
+    parse_arguments,
+)
 from harness.core.memory.store import LongTermMemory
-from harness.core.tools.base import ToolError
 from harness.core.types import ToolSpec
 
 _DEFAULT_K = 3
+
+
+class _RecallArguments(ToolArguments):
+    query: NonBlankText = Field(description="What to recall")
+    k: int = Field(default=_DEFAULT_K, description="Max results")
 
 
 class RecallTool:
@@ -30,31 +42,13 @@ class RecallTool:
                 "projects. Call this tool whenever the user asks about "
                 "themselves or their personal context. Never guess."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "What to recall"},
-                    "k": {"type": "integer", "description": "Max results", "default": _DEFAULT_K},
-                },
-                "required": ["query"],
-            },
+            parameters=parameters_of(_RecallArguments),
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:
-        query = arguments.get("query")
-        if not isinstance(query, str) or not query.strip():
-            raise ToolError("query is required: say what to recall")
-        hits = await self._memory.search(query, k=_k(arguments.get("k")))
+        args = parse_arguments(_RecallArguments, arguments)
+        hits = await self._memory.search(args.query, k=args.k)
         if not hits:
             return "No relevant memories found."
         return "\n".join(f"- ({h.score:.2f}) {h.text}" for h in hits)
-
-
-def _k(value: Any) -> int:
-    # Missing or null means the default: small models send null for an optional parameter.
-    if value is None:
-        return _DEFAULT_K
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ToolError("k must be a whole number") from exc

@@ -14,7 +14,7 @@ class _RaisingGraph:
     def __init__(self, exc: Exception) -> None:
         self._exc = exc
 
-    async def ainvoke(self, invoke_arg, config):
+    async def ainvoke(self, invoke_arg, config, durability=None):
         raise self._exc
 
 

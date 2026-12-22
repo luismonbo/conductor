@@ -1,6 +1,7 @@
 """Integration test fixtures — clear module-level app state between tests."""
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx2
@@ -52,7 +53,7 @@ async def client_with_fake(monkeypatch, tmp_path):
     monkeypatch.setenv("HARNESS_CHECKPOINTER_URL", str(tmp_path / "h.sqlite"))
 
     fake = FakeLLMClient([LLMResponse(text="Hello from fake!")])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
 
     transport = httpx2.ASGITransport(app=_main.app)
     async with httpx2.AsyncClient(
@@ -73,7 +74,7 @@ async def client_with_fake_azure_backend(monkeypatch, tmp_path):
     monkeypatch.setenv("HARNESS_CHECKPOINTER_URL", str(tmp_path / "h.sqlite"))
 
     fake = FakeLLMClient([LLMResponse(text="Hello from fake!")])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
 
     transport = httpx2.ASGITransport(app=_main.app)
     async with httpx2.AsyncClient(
@@ -95,3 +96,19 @@ def sse_frames(resp: httpx2.Response) -> list[dict]:
 
 def thread_id_from(resp: httpx2.Response) -> str:
     return sse_frames(resp)[0]["thread_id"]
+
+
+class HeldLLM(FakeLLMClient):
+    """Says "hi", but every call first waits until `release` is set: a run that is
+    still in flight for as long as a test needs it to be."""
+
+    def __init__(self) -> None:
+        super().__init__([LLMResponse(text="hi")], repeat_last=True)
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def stream(self, messages, tools=None, model=None):
+        self.started.set()
+        await self.release.wait()
+        async for chunk in super().stream(messages, tools=tools, model=model):
+            yield chunk

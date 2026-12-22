@@ -43,6 +43,7 @@ class ReadWikiIndexTool:
             name="read_wiki_index",
             description=_INDEX_DESCRIPTION,
             parameters={"type": "object", "properties": {}},
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:
@@ -65,6 +66,7 @@ class ReadWikiPageTool:
                 },
                 "required": ["page"],
             },
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:

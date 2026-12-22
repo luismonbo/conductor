@@ -39,7 +39,6 @@ class Settings(BaseSettings):
     # Backend selection
     llm_backend: str = "fake"          # fake | openai_compatible | azure
     memory_backend: str = "sqlite"      # in_memory | sqlite | pgvector
-    tool_parser: str = "native"        # native | prompted
 
     # OpenAI-compatible local server (llama.cpp llama-server / vLLM / etc.)
     llm_base_url: str = "http://localhost:8080/v1"

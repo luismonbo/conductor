@@ -10,12 +10,10 @@ import pytest
 
 from harness.adapters.llm.openai_wire import (
     _OpenAIBaseClient,
-    build_request_messages,
     message_to_wire,
     parse_completion,
     spec_to_wire,
 )
-from harness.adapters.llm.parsers import NativeToolCallParser, PromptedToolCallParser
 from harness.core.llm.errors import ContentFiltered
 from harness.core.types import LLMResponse, Message, Role, ToolCall, ToolSpec
 
@@ -55,6 +53,24 @@ def test_message_to_wire_assistant_with_tool_calls():
     assert wire["tool_calls"][0]["function"]["arguments"] == '{"expression": "6*7"}'
 
 
+def test_a_tools_read_only_flag_is_not_sent_to_the_model():
+    spec = ToolSpec(
+        name="calculator",
+        description="do math",
+        parameters={"type": "object", "properties": {}},
+        read_only=True,
+    )
+
+    assert spec_to_wire(spec) == {
+        "type": "function",
+        "function": {
+            "name": "calculator",
+            "description": "do math",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    }
+
+
 def test_spec_to_wire():
     wire = spec_to_wire(TOOLS[0])
     assert wire["type"] == "function"
@@ -62,31 +78,52 @@ def test_spec_to_wire():
     assert wire["function"]["parameters"] == TOOLS[0].parameters
 
 
-def test_build_request_messages_native_leaves_system_untouched():
-    messages = [Message(Role.SYSTEM, "you are helpful"), Message(Role.USER, "hi")]
-    wire = build_request_messages(messages, NativeToolCallParser(), TOOLS)
-    assert wire[0] == {"role": "system", "content": "you are helpful"}
-
-
-def test_build_request_messages_prompted_appends_addendum():
-    messages = [Message(Role.SYSTEM, "you are helpful"), Message(Role.USER, "hi")]
-    wire = build_request_messages(messages, PromptedToolCallParser(), TOOLS)
-    assert wire[0]["content"].startswith("you are helpful")
-    assert "tool_call" in wire[0]["content"]
-    # original Message is not mutated
-    assert messages[0].content == "you are helpful"
-
-
-def test_build_request_messages_no_tools_no_addendum():
-    messages = [Message(Role.SYSTEM, "sys"), Message(Role.USER, "hi")]
-    wire = build_request_messages(messages, PromptedToolCallParser(), None)
-    assert wire[0] == {"role": "system", "content": "sys"}
-
-
 def _completion(content="", tool_calls=None, usage=None, finish_reason="stop"):
     message = SimpleNamespace(content=content, tool_calls=tool_calls)
     choice = SimpleNamespace(message=message, finish_reason=finish_reason)
     return SimpleNamespace(choices=[choice], usage=usage)
+
+
+async def _no_chunks():
+    for chunk in ():
+        yield chunk
+
+
+def _adapter_recording_requests() -> tuple[_OpenAIBaseClient, list[dict]]:
+    """The adapter over an SDK stand-in that answers "ok" (or streams nothing) and keeps
+    what it was sent."""
+    sent: list[dict] = []
+
+    async def create(**kwargs):
+        sent.append(kwargs)
+        return _no_chunks() if kwargs.get("stream") else _completion(content="ok")
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    return _OpenAIBaseClient(client, "m", 0.0), sent
+
+
+_SYSTEM_THEN_USER = [Message(Role.SYSTEM, "you are helpful"), Message(Role.USER, "hi")]
+_SENT_AS_WRITTEN = [
+    {"role": "system", "content": "you are helpful"},
+    {"role": "user", "content": "hi"},
+]
+
+
+async def test_generate_sends_the_system_message_as_written_when_tools_are_offered():
+    adapter, sent = _adapter_recording_requests()
+
+    await adapter.generate(_SYSTEM_THEN_USER, TOOLS)
+
+    assert sent[0]["messages"] == _SENT_AS_WRITTEN
+
+
+async def test_stream_sends_the_system_message_as_written_when_tools_are_offered():
+    adapter, sent = _adapter_recording_requests()
+
+    async for _ in adapter.stream(_SYSTEM_THEN_USER, TOOLS):
+        pass
+
+    assert sent[0]["messages"] == _SENT_AS_WRITTEN
 
 
 def test_parse_completion_plain_text():
@@ -156,7 +193,7 @@ async def test_stream_populates_usage_from_terminal_chunk():
             completions=SimpleNamespace(create=AsyncMock(return_value=_fake_stream()))
         )
     )
-    adapter = _OpenAIBaseClient(mock_client, "test-model", NativeToolCallParser(), 0.0)
+    adapter = _OpenAIBaseClient(mock_client, "test-model", 0.0)
 
     results = []
     async for item in adapter.stream([Message(Role.USER, "hi")]):
@@ -213,7 +250,7 @@ def _adapter_answering(sdk: str, error: dict) -> tuple[_OpenAIBaseClient, list[h
         return httpx.Response(400, json={"error": error})
 
     client = _SDK_CLIENTS[sdk](httpx.AsyncClient(transport=httpx.MockTransport(respond)))
-    return _OpenAIBaseClient(client, "m", NativeToolCallParser(), 0.0), seen
+    return _OpenAIBaseClient(client, "m", 0.0), seen
 
 
 @pytest.mark.parametrize("sdk", sorted(_SDK_CLIENTS))
