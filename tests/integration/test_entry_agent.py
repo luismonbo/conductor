@@ -24,7 +24,7 @@ async def good_agent_app(monkeypatch, tmp_path, fixture_agents):
     monkeypatch.setenv("HARNESS_CHECKPOINTER_URL", str(tmp_path / "h.sqlite"))
     monkeypatch.setenv("HARNESS_AGENT", "good")
     fake = FakeLLMClient([LLMResponse(text="Hello from the good agent.")], repeat_last=True)
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
     transport = httpx2.ASGITransport(app=_main.app)
     async with httpx2.AsyncClient(
         transport=transport,

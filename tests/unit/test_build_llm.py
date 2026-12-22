@@ -4,7 +4,6 @@ from __future__ import annotations
 import pytest
 
 from harness.adapters.llm.openai_compatible import OpenAICompatibleClient
-from harness.adapters.llm.parsers import NativeToolCallParser
 from harness.config.settings import Settings
 from harness.orchestration.build import build_llm
 
@@ -21,7 +20,7 @@ def test_build_llm_selects_openai_compatible():
         default_model="",
         api_key="test-key",
     )
-    client = build_llm(settings, NativeToolCallParser())
+    client = build_llm(settings)
     assert isinstance(client, OpenAICompatibleClient)
     assert client.model_id == "gemma4:a2b"
 
@@ -29,4 +28,4 @@ def test_build_llm_selects_openai_compatible():
 def test_build_llm_unknown_backend_raises():
     settings = Settings(_env_file=None, llm_backend="nope", api_key="test-key")
     with pytest.raises(ValueError, match="Unknown llm_backend"):
-        build_llm(settings, NativeToolCallParser())
+        build_llm(settings)

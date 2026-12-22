@@ -25,7 +25,7 @@ async def postgres_client(monkeypatch, postgres_dsn):
     monkeypatch.setenv("HARNESS_CHECKPOINTER", "postgres")
     monkeypatch.setenv("HARNESS_CHECKPOINTER_URL", postgres_dsn)
     fake = FakeLLMClient([LLMResponse(text="Hello from fake!")], repeat_last=True)
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
     transport = httpx2.ASGITransport(app=_main.app)
     async with httpx2.AsyncClient(
         transport=transport,

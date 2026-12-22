@@ -11,7 +11,6 @@ from types import SimpleNamespace
 import pytest
 
 from harness.adapters.llm.openai_compatible import OpenAICompatibleClient
-from harness.adapters.llm.parsers import NativeToolCallParser
 from harness.core.types import Message, Role, ToolSpec
 
 TOOLS = [
@@ -51,7 +50,6 @@ def test_model_id_is_the_configured_model():
     client = OpenAICompatibleClient(
         base_url="http://x/v1",
         model="gemma4:a2b",
-        parser=NativeToolCallParser(),
         client=_FakeOpenAI(_completion(content="hi")),
     )
     assert client.model_id == "gemma4:a2b"
@@ -61,7 +59,7 @@ def test_model_id_is_the_configured_model():
 async def test_generate_returns_text():
     fake = _FakeOpenAI(_completion(content="42"))
     client = OpenAICompatibleClient(
-        base_url="http://x/v1", model="m", parser=NativeToolCallParser(), client=fake
+        base_url="http://x/v1", model="m", client=fake
     )
     resp = await client.generate([Message(Role.USER, "what is 6*7?")])
     assert resp.text == "42"
@@ -74,7 +72,7 @@ async def test_generate_returns_text():
 async def test_generate_passes_tools_when_present():
     fake = _FakeOpenAI(_completion(content="ok"))
     client = OpenAICompatibleClient(
-        base_url="http://x/v1", model="m", parser=NativeToolCallParser(), client=fake
+        base_url="http://x/v1", model="m", client=fake
     )
     await client.generate([Message(Role.USER, "hi")], tools=TOOLS)
     kwargs = fake.chat.completions.captured_kwargs
@@ -86,7 +84,7 @@ async def test_generate_passes_tools_when_present():
 async def test_generate_omits_tools_when_none():
     fake = _FakeOpenAI(_completion(content="ok"))
     client = OpenAICompatibleClient(
-        base_url="http://x/v1", model="m", parser=NativeToolCallParser(), client=fake
+        base_url="http://x/v1", model="m", client=fake
     )
     await client.generate([Message(Role.USER, "hi")])
     assert "tools" not in fake.chat.completions.captured_kwargs

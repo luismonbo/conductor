@@ -53,7 +53,7 @@ async def client_with_fake(monkeypatch, tmp_path):
     monkeypatch.setenv("HARNESS_CHECKPOINTER_URL", str(tmp_path / "h.sqlite"))
 
     fake = FakeLLMClient([LLMResponse(text="Hello from fake!")])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
 
     transport = httpx2.ASGITransport(app=_main.app)
     async with httpx2.AsyncClient(
@@ -74,7 +74,7 @@ async def client_with_fake_azure_backend(monkeypatch, tmp_path):
     monkeypatch.setenv("HARNESS_CHECKPOINTER_URL", str(tmp_path / "h.sqlite"))
 
     fake = FakeLLMClient([LLMResponse(text="Hello from fake!")])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
 
     transport = httpx2.ASGITransport(app=_main.app)
     async with httpx2.AsyncClient(
