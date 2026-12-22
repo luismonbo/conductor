@@ -26,6 +26,8 @@ compiles it here.
 from __future__ import annotations
 
 import asyncio
+import inspect
+import json
 from collections.abc import Sequence
 from itertools import takewhile
 from typing import Annotated, Any, NotRequired
@@ -204,14 +206,13 @@ def _declined_notice(messages: list[Message]) -> str | None:
     return _DECLINED_NOTICE if declined == len(results) else _PARTLY_DECLINED_NOTICE
 
 
-def _decided_action(decision: dict | None) -> str:
+def _decided_action(decision: dict) -> str:
     """What an approval answer decides: "approve", "feedback" or "deny".
 
-    None means nothing needed approval. The answer is whatever JSON the client
-    sent, so anything that is not clearly an approval or feedback is a denial.
+    The answer is whatever JSON the client sent (or one stored before answers were
+    made canonical), so anything that is not clearly an approval or feedback is a
+    denial.
     """
-    if decision is None:
-        return "approve"
     action = decision.get("action")
     if isinstance(action, str) and action in ("deny", "feedback"):
         return action
@@ -222,6 +223,26 @@ def _decided_action(decision: dict | None) -> str:
     action_approves = "action" not in decision or action == "approve"
     legacy_approves = "approved" not in decision or decision["approved"] is True
     return "approve" if answered and action_approves and legacy_approves else "deny"
+
+
+def _canonical_answer(raw: object) -> dict[str, str]:
+    """`raw`, the client's answer, in the one form that is stored: an approval, a denial,
+    or feedback with its text.
+
+    Stored as sent, an answer msgpack cannot encode (an integer past 64 bits) made the
+    checkpoint save fail while the approved call was already starting, and a `null`
+    left the gate waiting for an answer it had. Anything that is not clearly an
+    approval or feedback is a denial, and so is feedback without text.
+    """
+    if not isinstance(raw, dict):
+        return {"action": "deny"}
+    action = _decided_action(raw)
+    if action != "feedback":
+        return {"action": action}
+    feedback = raw.get("feedback")
+    if isinstance(feedback, str) and feedback.strip():
+        return {"action": "feedback", "feedback": feedback}
+    return {"action": "deny"}
 
 
 # What decides a call that no review covers: it runs.
@@ -364,9 +385,41 @@ def build_graph(
         The tool decides, so the loop names no tool. A call to a tool that is not
         registered has no review: it runs into "Unknown tool", so a public
         deployment can't be made to pause on a tool that cannot execute.
+
+        A review is judged once, when the model makes the call, and stored with it (a
+        thread saved before reviews were stored has them worked out again). It is a
+        plain function that returns None or a dict of plain JSON, which is stored in
+        the checkpoint and sent to the browser, and carries the "mode" the UI draws
+        (`approval`, `memory_proposal`: a new mode needs a UI change). Anything else
+        raises a TypeError, here in `call_model`, before any call of the turn runs: a
+        turn must not wait on a card nobody can answer. A condition the tool expects
+        (a file its card would show is missing) falls back to the generic card.
         """
         tool = registry.get(call.name)
-        return tool.review(call) if isinstance(tool, ApprovalTool) else None
+        if not isinstance(tool, ApprovalTool):
+            return None
+        card = tool.review(call)
+        if inspect.iscoroutine(card):
+            card.close()  # never awaited, and closing keeps Python from warning of it
+            raise TypeError(
+                f"review() of tool {call.name!r} is async: "
+                "it must be a plain function that returns its card"
+            )
+        if card is None:
+            return None
+        if not isinstance(card, dict):
+            raise TypeError(
+                f"review() of tool {call.name!r} must return a dict or None, "
+                f"not {type(card).__name__}"
+            )
+        try:
+            # NaN and infinity pass Python's json but not the browser's JSON.parse.
+            json.dumps(card, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise TypeError(
+                f"review() of tool {call.name!r} returned a card that is not plain JSON"
+            ) from exc
+        return card
 
     def _reviews(calls: tuple[ToolCall, ...]) -> list[dict]:
         """What a human must answer before `calls` run, in the order of the calls.
@@ -412,11 +465,17 @@ def build_graph(
         # this node from the top and matches answers to interrupt() calls by
         # position. The review comes from the checkpoint, so the rerun asks about
         # the one the human answered. The next review gets an invocation of its own,
-        # when _execute_tools stops again at the call it covers. The reviews are
-        # written back with the answers they go with, so reviews worked out now
-        # stay as they were answered.
-        answer = interrupt(reviews[len(answers)]["review"])
-        return {"reviews": reviews, "answers": [*answers, answer]}
+        # when _execute_tools stops again at the call it covers.
+        answer = _canonical_answer(interrupt(reviews[len(answers)]["review"]))
+        update: dict = {"answers": [*answers, answer]}
+        if state.get("reviews") is None or state.get("answers") is None:
+            # Reviews worked out now, or converted from the version before per-call
+            # reviews, are written with the answer they go with, so they stay as they
+            # were answered. Otherwise they are stored already, and writing them again
+            # would store the list again at every answer (Postgres keeps a blob per
+            # version of a list channel).
+            update["reviews"] = reviews
+        return update
 
     async def _execute_tools(state: GraphState, config: RunnableConfig) -> dict:
         """Run the turn's calls that have no result yet, in order, as far as answers allow.

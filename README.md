@@ -67,7 +67,10 @@ library and the harness itself, so anything behind a port is swapped by configur
   card wait too. The answer can come minutes later, from another tab or after a restart:
   `POST /resume/{thread_id}` continues the run with approve, deny, or feedback for the model. An
   answer counts only for the interrupt it names, so a stale or repeated one gets 409 instead of
-  deciding the wrong call.
+  deciding the wrong call. An answer has a fixed shape and is saved before its call runs, and
+  feedback, which the model reads, is refused with 422 where the input guard is on, because
+  `/resume` does not screen text. Every tool says whether it only reads (`read_only`, MCP's
+  convention); one that may change something and has no `review` is refused at startup.
 - **Layers point inward.** Adapters implement the ports in `core/`, and one composition root
   ([build.py](src/harness/orchestration/build.py)) picks them from settings, so a model
   provider, a store or the entry agent is a configuration change: both LLM clients speak the
