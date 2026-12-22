@@ -83,6 +83,7 @@ class CalculatorTool:
                 },
                 "required": ["expression"],
             },
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:

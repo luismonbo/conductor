@@ -7,6 +7,8 @@ process registers, and never a call of a later turn.
 from __future__ import annotations
 
 import asyncio
+import gc
+import warnings
 
 import pytest
 from langgraph.checkpoint.memory import MemorySaver
@@ -64,7 +66,10 @@ class _ToolNamed:
     @property
     def spec(self) -> ToolSpec:
         return ToolSpec(
-            name=self._name, description="x", parameters={"type": "object", "properties": {}}
+            name=self._name,
+            description="x",
+            parameters={"type": "object", "properties": {}},
+            read_only=True,
         )
 
     async def run(self, arguments: dict) -> str:
@@ -74,6 +79,22 @@ class _ToolNamed:
 class _ReviewRaises(_ToolNamed):
     def review(self, call: ToolCall) -> dict:
         raise RuntimeError("review failed")
+
+
+class _ReviewReturns(_ToolNamed):
+    """A tool whose review returns what it was given, however unfit for a card."""
+
+    def __init__(self, name: str, card: object) -> None:
+        super().__init__(name)
+        self._card = card
+
+    def review(self, call: ToolCall):
+        return self._card
+
+
+class _AsyncReview(_ToolNamed):
+    async def review(self, call: ToolCall) -> dict:
+        return approval_review(call)
 
 
 def _approval_card(call_id: str) -> dict:
@@ -457,6 +478,86 @@ async def test_a_review_that_raises_runs_nothing():
     assert [e for e in _drain(config) if e.type == "tool_result"] == []
 
 
+_NOT_A_CARD = "review() of tool 'risky' must return a dict or None, not {}"
+_NOT_PLAIN_JSON = "review() of tool 'risky' returned a card that is not plain JSON"
+_ASYNC_REVIEW = (
+    "review() of tool 'risky' is async: it must be a plain function that returns its card"
+)
+
+
+async def _failed_with(graph, config: dict, text: str) -> str:
+    """The message of the TypeError the turn fails with. Not `match=`: LangGraph adds a
+    note naming the task, and `match=` would read it as part of the message."""
+    with pytest.raises(TypeError) as raised:
+        await graph.ainvoke(_turn(text), config)
+    return str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("card", "message"),
+    [
+        pytest.param("approve this?", _NOT_A_CARD.format("str"), id="a-string"),
+        pytest.param(["approve this?"], _NOT_A_CARD.format("list"), id="a-list"),
+        pytest.param(5, _NOT_A_CARD.format("int"), id="a-number"),
+        pytest.param(True, _NOT_A_CARD.format("bool"), id="a-boolean"),
+        pytest.param({"mode": "x", "when": object()}, _NOT_PLAIN_JSON, id="an-object"),
+        pytest.param({"mode": "x", "tags": {"a"}}, _NOT_PLAIN_JSON, id="a-set"),
+        pytest.param({"mode": "x", "n": float("nan")}, _NOT_PLAIN_JSON, id="nan"),
+        pytest.param({"mode": "x", "n": float("inf")}, _NOT_PLAIN_JSON, id="infinity"),
+    ],
+)
+async def test_a_review_that_is_not_a_card_runs_nothing(card, message):
+    """NaN reaches the browser as a literal its JSON.parse refuses, and the UI draws only
+    cards it knows: a turn must not wait on a card nobody can answer. The turn fails
+    before any of its calls runs, the ungated one before the review included."""
+    calculator = _CountingCalculator()
+    risky = ToolCall(id="c2", name="risky", arguments={})
+    graph = _build([_calls(_calculate("c1"), risky)], calculator, _ReviewReturns("risky", card))
+    config = _config()
+
+    failure = await _failed_with(graph, config, "work out 6*7, then take the risk")
+
+    assert failure == message
+    assert calculator.runs == 0
+    assert [e for e in _drain(config) if e.type == "tool_result"] == []
+
+
+async def test_an_async_review_is_refused_before_any_call_runs():
+    calculator = _CountingCalculator()
+    risky = ToolCall(id="c2", name="risky", arguments={})
+    graph = _build([_calls(_calculate("c1"), risky)], calculator, _AsyncReview("risky"))
+    config = _config()
+
+    failure = await _failed_with(graph, config, "work out 6*7, then take the risk")
+
+    assert failure == _ASYNC_REVIEW
+    assert calculator.runs == 0
+
+
+async def test_an_async_review_leaves_no_coroutine_unawaited():
+    graph = _build(
+        [_calls(ToolCall(id="c1", name="risky", arguments={}))], _AsyncReview("risky")
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        failure = await _failed_with(graph, _config(), "take the risk")
+        gc.collect()
+
+    assert failure == _ASYNC_REVIEW
+    assert [str(w.message) for w in caught if "never awaited" in str(w.message)] == []
+
+
+async def test_a_review_that_returns_none_asks_nothing():
+    risky = ToolCall(id="c1", name="risky", arguments={})
+    graph = _build([_calls(risky), LLMResponse(text="Done.")], _ReviewReturns("risky", None))
+
+    result = await graph.ainvoke(_turn("take the risk"), _config())
+
+    assert not result.get("__interrupt__")
+    assert _tool_results(result)["c1"] == "ran"
+
+
 # --- An answer applies to the review it was given for -----------------------------
 
 
@@ -672,6 +773,190 @@ async def test_an_answer_that_is_not_a_clear_approval_is_a_denial(answer):
 
     assert _tool_results(result)["c1"] == "Rejected by user."
     assert await _remembered(memory) == set()
+
+
+# --- An answer is stored in one form the checkpoint can always save ----------------------
+
+
+async def _answer_with(graph, config: dict, answer):
+    """Answer the card the run waits on, the way POST /resume does: keyed by the
+    interrupt's id, so any value (None included) reaches that interrupt."""
+    [pending] = (await graph.aget_state(config)).interrupts
+    return await graph.ainvoke(Command(resume={pending.id: answer}), config)
+
+
+async def _after_an_answer(graph, config: dict) -> list[dict]:
+    """The state each checkpoint that followed an answered card holds."""
+    return [
+        snapshot.values
+        async for snapshot in graph.aget_state_history(config)
+        if snapshot.next == ("execute_tools",) and snapshot.values["answers"]
+    ]
+
+
+async def _stored_answers(graph, config: dict) -> list[list[dict]]:
+    return [values["answers"] for values in await _after_an_answer(graph, config)]
+
+
+async def _channel_versions(graph, config: dict) -> dict:
+    """A channel's version moves each time a step writes it, and Postgres stores a list
+    channel as a new blob per version."""
+    return (await graph.checkpointer.aget_tuple(config)).checkpoint["channel_versions"]
+
+
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [
+        pytest.param({"action": "approve"}, {"action": "approve"}, id="approve"),
+        pytest.param({"action": "deny"}, {"action": "deny"}, id="deny"),
+        pytest.param({"approved": True}, {"action": "approve"}, id="uis-approved-true"),
+        pytest.param({"approved": False}, {"action": "deny"}, id="uis-approved-false"),
+        pytest.param(
+            {"action": "approve", "approved": True}, {"action": "approve"}, id="both-keys-approve"
+        ),
+        pytest.param({"action": "approve", "n": 7}, {"action": "approve"}, id="other-keys-dropped"),
+        pytest.param(
+            {"action": "feedback", "feedback": "use 7*6", "n": 7},
+            {"action": "feedback", "feedback": "use 7*6"},
+            id="feedback-keeps-its-text-only",
+        ),
+        pytest.param({"action": "feedback"}, {"action": "deny"}, id="feedback-without-text"),
+        pytest.param(
+            {"action": "feedback", "feedback": "  "}, {"action": "deny"}, id="feedback-blank"
+        ),
+        pytest.param(
+            {"action": "feedback", "feedback": 7}, {"action": "deny"}, id="feedback-not-text"
+        ),
+        pytest.param({"action": "retry"}, {"action": "deny"}, id="unknown-action"),
+        pytest.param({"action": "approve", "approved": False}, {"action": "deny"}, id="disagree"),
+        pytest.param({}, {"action": "deny"}, id="empty"),
+        pytest.param(None, {"action": "deny"}, id="none"),
+        pytest.param("approve", {"action": "deny"}, id="a-string"),
+        pytest.param(["approve"], {"action": "deny"}, id="a-list"),
+        pytest.param(True, {"action": "deny"}, id="true"),
+        pytest.param(1, {"action": "deny"}, id="a-number"),
+    ],
+)
+async def test_an_answer_is_stored_in_its_canonical_form(sent, stored):
+    graph = _graph(
+        [_calls(_calculate("c1")), LLMResponse(text="Done.")],
+        InMemoryLongTerm(), _ApprovableCalculator(),
+    )
+    config = _config()
+    await graph.ainvoke(_turn("work out 6*7"), config)
+
+    await _answer_with(graph, config, sent)
+
+    assert await _stored_answers(graph, config) == [[stored]]
+
+
+_SECOND_CARD = [{"mode": "memory_proposal", "proposed": "lives in Rome", "call_id": "c2"}]
+
+
+async def _resumed_after_a_stored_answer(graph, config: dict, stored: dict) -> dict:
+    """A thread paused on its first card, with `stored` saved as that card's answer the
+    way an earlier version saved what the client sent, then resumed."""
+    await graph.ainvoke(_turn("remember two things"), config)
+    await graph.aupdate_state(config, {"answers": [stored]}, as_node="approval_gate")
+    return await graph.ainvoke(None, config)
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        pytest.param({"approved": True}, id="the-uis-approved-true"),
+        pytest.param({"action": "approve", "approved": True}, id="both-keys"),
+    ],
+)
+async def test_an_approval_saved_as_sent_by_an_earlier_version_still_runs_its_call(stored):
+    memory = InMemoryLongTerm()
+    graph = _two_proposals(memory)
+    config = _config()
+
+    resumed = await _resumed_after_a_stored_answer(graph, config, stored)
+
+    assert await _remembered(memory) == {"likes tea"}
+    assert _pending(resumed) == _SECOND_CARD
+
+
+@pytest.mark.parametrize(
+    ("stored", "told_the_model"),
+    [
+        pytest.param({"approved": False}, "Rejected by user.", id="the-uis-approved-false"),
+        pytest.param(
+            {"action": "feedback", "feedback": "only tea", "n": 7},
+            "User feedback on remember: only tea. Please revise your approach and try again.",
+            id="feedback-with-another-key",
+        ),
+        pytest.param(
+            {"action": "feedback"},
+            "User feedback on remember: . Please revise your approach and try again.",
+            id="feedback-without-text",
+        ),
+    ],
+)
+async def test_a_non_approval_saved_as_sent_by_an_earlier_version_still_decides_its_call(
+    stored, told_the_model
+):
+    memory = InMemoryLongTerm()
+    graph = _two_proposals(memory)
+    config = _config()
+
+    resumed = await _resumed_after_a_stored_answer(graph, config, stored)
+
+    assert _tool_results(resumed)["c1"] == told_the_model
+    assert await _remembered(memory) == set()
+    assert _pending(resumed) == _SECOND_CARD
+
+
+async def test_an_answer_is_stored_without_writing_the_reviews_again():
+    """k cards would otherwise store the reviews k + 1 times."""
+    graph = _two_proposals(InMemoryLongTerm())
+    config = _config()
+    await graph.ainvoke(_turn("remember two things"), config)
+    before = await _channel_versions(graph, config)
+
+    await graph.ainvoke(_APPROVE, config)
+
+    after = await _channel_versions(graph, config)
+    assert after["reviews"] == before["reviews"]
+    assert after["answers"] != before["answers"]
+
+
+async def test_reviews_worked_out_at_the_gate_are_stored_with_the_answer():
+    """A thread saved without reviews gets them from the tools registered now, and a
+    restart must not change what its next pass asks."""
+    graph = _graph(
+        [_calls(_remember("c1", "likes tea")), LLMResponse(text="Not saved.")],
+        InMemoryLongTerm(), CalculatorTool(),
+    )
+    config = _config()
+    await graph.ainvoke(_turn("remember I like tea"), config)
+    await graph.aupdate_state(config, {"reviews": None}, as_node="call_model")
+    await graph.ainvoke(None, config)
+
+    await graph.ainvoke(_DENY, config)
+
+    [after_the_answer] = await _after_an_answer(graph, config)
+    assert after_the_answer["reviews"] == [
+        {
+            "calls": [0],
+            "review": {"mode": "memory_proposal", "proposed": "likes tea", "call_id": "c1"},
+        }
+    ]
+
+
+async def test_an_old_threads_reviews_are_stored_converted_with_the_answer():
+    graph, config, _, _ = await _paused_as_the_old_version_left_it(approved=1)
+
+    await graph.ainvoke(_APPROVE, config)
+
+    [after_the_answer] = await _after_an_answer(graph, config)
+    assert after_the_answer["reviews"] == [
+        {"calls": [0, 1], "review": _OLD_REVIEWS[0]},
+        {"calls": [0, 1], "review": _OLD_REVIEWS[1]},
+    ]
+    assert after_the_answer["answers"] == [{"action": "approve"}, {"action": "approve"}]
 
 
 # --- What a denial tells the model ----------------------------------------------------

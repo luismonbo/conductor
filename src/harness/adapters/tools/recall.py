@@ -38,6 +38,7 @@ class RecallTool:
                 },
                 "required": ["query"],
             },
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:

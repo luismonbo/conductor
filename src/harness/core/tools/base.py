@@ -40,11 +40,23 @@ class Tool(Protocol):
 class ApprovalTool(Tool, Protocol):
     """A tool whose calls may need a person's approval before they run.
 
-    The loop asks review() once for each call, when the model makes it. It returns
-    the payload a person answers, which the UI renders as a card (it carries a
-    "mode"), or None when this call may run without asking, so whether a call needs
-    approval can depend on its arguments. approval_review() builds the generic card.
-    A tool without review() never asks.
+    The loop asks review() once for each call, when the model makes it, and stores
+    the answer with the call. review() returns the card a person answers, or None
+    when this call may run without asking, so whether a call needs approval can depend
+    on its arguments. approval_review() builds the generic card.
+
+    The contract of review():
+    - It is a plain function: an `async def` returns a coroutine, which is refused.
+    - Its card is a dict of plain JSON, with a "mode" the UI draws ("approval" and
+      "memory_proposal"; a new mode needs a UI change). The card is stored in the
+      checkpoint and sent to the browser, so NaN and anything that is not JSON are
+      refused too. A card that is refused fails the turn before any call of it runs.
+    - A condition it expects (a file its card would show is missing) falls back to
+      the generic card: the call is checked again when it runs.
+
+    A tool without review() never asks, and the registry accepts it only when its spec
+    says read_only (ToolSpec). A tool that may change something and should run
+    without asking has a review() that returns None.
     """
 
     def review(self, call: ToolCall) -> dict[str, Any] | None: ...

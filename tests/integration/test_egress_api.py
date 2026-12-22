@@ -57,7 +57,7 @@ class _EmittingGraph:
     def __init__(self, events: list[AgentEvent]) -> None:
         self._events = events
 
-    async def ainvoke(self, invoke_arg, config):
+    async def ainvoke(self, invoke_arg, config, durability=None):
         queue = config["configurable"]["event_queue"]
         for event in self._events:
             await queue.put(event)

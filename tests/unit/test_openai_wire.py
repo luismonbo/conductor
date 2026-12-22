@@ -55,6 +55,24 @@ def test_message_to_wire_assistant_with_tool_calls():
     assert wire["tool_calls"][0]["function"]["arguments"] == '{"expression": "6*7"}'
 
 
+def test_a_tools_read_only_flag_is_not_sent_to_the_model():
+    spec = ToolSpec(
+        name="calculator",
+        description="do math",
+        parameters={"type": "object", "properties": {}},
+        read_only=True,
+    )
+
+    assert spec_to_wire(spec) == {
+        "type": "function",
+        "function": {
+            "name": "calculator",
+            "description": "do math",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    }
+
+
 def test_spec_to_wire():
     wire = spec_to_wire(TOOLS[0])
     assert wire["type"] == "function"
