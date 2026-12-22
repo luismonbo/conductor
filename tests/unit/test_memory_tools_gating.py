@@ -49,7 +49,7 @@ class _ToolRecordingLLM(FakeLLMClient):
 
 async def _offered_tools(monkeypatch, **overrides) -> set[str]:
     llm = _ToolRecordingLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
     settings = Settings(
         _env_file=None,
         api_key="x",

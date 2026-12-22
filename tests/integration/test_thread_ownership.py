@@ -28,7 +28,7 @@ async def two_clients(request, monkeypatch, tmp_path):
     import harness.orchestration.build as build_module
 
     fake = FakeLLMClient([LLMResponse(text="hi")] * 10)
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
 
     transport = httpx2.ASGITransport(app=_main.app)
     headers = {"Authorization": f"Bearer {_TEST_API_KEY}"}
@@ -129,7 +129,7 @@ async def test_cancelling_another_visitors_thread_is_not_found(two_clients, monk
     monkeypatch.setattr(
         build_module,
         "build_llm",
-        lambda settings, parser: _PausableFakeLLMClient([LLMResponse(text="hi")]),
+        lambda settings: _PausableFakeLLMClient([LLMResponse(text="hi")]),
     )
 
     task = asyncio.create_task(alice.post("/chat/stream", json={"message": "alice secret"}))
@@ -162,7 +162,7 @@ async def test_resuming_another_visitors_thread_is_404(two_clients, monkeypatch)
         tool_calls=(ToolCall(id="c1", name="remember", arguments={"text": "alice secret"}),),
     )
     fake = FakeLLMClient([proposal, LLMResponse(text="Not saved.")])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
 
     response = await alice.post("/chat/stream", json={"message": "remember my secret"})
     [card] = [f["args"] for f in sse_frames(response) if f.get("type") == "interrupt"]

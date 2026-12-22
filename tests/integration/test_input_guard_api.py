@@ -32,7 +32,7 @@ async def guarded(monkeypatch, tmp_path):
         [LLMResponse(text="Hello from fake!", usage={"input_tokens": 60, "output_tokens": 40})],
         repeat_last=True,
     )
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
 
     def install(probabilities=None, error=None, limits=GuardLimits()) -> FakeClassifier:
         classifier = FakeClassifier(probabilities, error)
@@ -306,7 +306,7 @@ async def _cancel_mid_reply(guarded, llm: _GatedLLM) -> str:
 
 async def test_a_cancelled_reply_still_counts_against_the_daily_budget(guarded, monkeypatch):
     llm = _GatedLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
     guarded.install(limits=GuardLimits(daily_token_budget=1))
     await _cancel_mid_reply(guarded, llm)
 
@@ -317,7 +317,7 @@ async def test_a_cancelled_reply_still_counts_against_the_daily_budget(guarded, 
 async def test_resume_refuses_a_thread_with_no_pending_interrupt(guarded, monkeypatch):
     """Resuming a cancelled run would re-run the model outside the guard's limits."""
     llm = _GatedLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
     thread_id = await _cancel_mid_reply(guarded, llm)
 
     resumed = await guarded.client.post(

@@ -16,7 +16,6 @@ from __future__ import annotations
 from typing import Any
 
 from harness.adapters.llm.openai_wire import _OpenAIBaseClient
-from harness.core.llm.tool_parsing import ToolCallParser
 
 # Most local servers (llama-server) ignore auth, but the SDK rejects an empty
 # api_key, so we substitute a harmless placeholder when none is configured.
@@ -28,7 +27,6 @@ class OpenAICompatibleClient(_OpenAIBaseClient):
         self,
         base_url: str,
         model: str,
-        parser: ToolCallParser,
         api_key: str = "",
         temperature: float = 0.0,
         max_output_tokens: int = 0,
@@ -39,4 +37,4 @@ class OpenAICompatibleClient(_OpenAIBaseClient):
             from openai import AsyncOpenAI
 
             client = AsyncOpenAI(base_url=base_url, api_key=api_key or _PLACEHOLDER_KEY)
-        super().__init__(client, model, parser, temperature, max_output_tokens)
+        super().__init__(client, model, temperature, max_output_tokens)

@@ -57,7 +57,7 @@ async def test_two_answers_to_one_card_sent_at_once_run_its_tool_once(
         tool_calls=(ToolCall(id="c1", name="remember", arguments={"text": "likes tea"}),),
     )
     fake = FakeLLMClient([proposal, LLMResponse(text="Saved.")], repeat_last=True)
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
     started = await client.post("/chat/stream", json={"message": "remember I like tea"})
     thread_id = thread_id_from(started)
     [card] = [frame["args"] for frame in sse_frames(started) if frame.get("type") == "interrupt"]
@@ -91,7 +91,7 @@ async def test_a_message_to_a_thread_whose_reply_is_still_running_is_refused(
 ):
     client, _ = client_with_fake
     llm = HeldLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
     # ASGITransport returns nothing until a run ends, so the first chat runs as a
     # task, and the sid cookie is set first: the held response's cookie can't arrive.
     await client.get("/health")

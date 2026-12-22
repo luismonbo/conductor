@@ -50,7 +50,7 @@ async def test_agent_factory_composition_calls_tool_then_answers(monkeypatch):
         ),
         LLMResponse(text="The answer is 42."),
     ])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
 
     memory = build_long_term(settings)
     graph = build_agent(settings, MemorySaver(), name="default", long_term=memory)

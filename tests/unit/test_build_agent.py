@@ -45,7 +45,7 @@ class _RecordingLLM(FakeLLMClient):
 
 async def _run_once(monkeypatch, settings: Settings, **kwargs) -> _RecordingLLM:
     llm = _RecordingLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda s, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda s: llm)
     graph = build_module.build_agent(settings, MemorySaver(), **kwargs)
     await graph.ainvoke(
         {"messages": [Message(role=Role.USER, content="hi")], "iteration": 0, "max_iterations": 2},
@@ -126,7 +126,7 @@ async def test_a_failed_build_closes_the_storage(monkeypatch, tmp_path, fixture_
 
 async def test_build_agent_applies_the_settings_context_window(monkeypatch):
     llm = _RecordingLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda s, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda s: llm)
     graph = build_module.build_agent(_settings(context_turns=1), MemorySaver())
     history = [
         Message(role=Role.USER, content="q1"),

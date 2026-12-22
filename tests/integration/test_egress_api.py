@@ -23,7 +23,7 @@ _CALCULATE = LLMResponse(
 
 def _use_llm(monkeypatch, llm) -> None:
     """Serve `llm` from the next runtime build (the runtime is built on the first request)."""
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
 
 
 class _FailingLLM:

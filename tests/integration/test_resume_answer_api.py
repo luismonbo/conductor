@@ -34,7 +34,7 @@ def _propose_a_memory(client_with_fake, monkeypatch) -> httpx2.AsyncClient:
         text="", tool_calls=(ToolCall(id="c1", name="remember", arguments={"text": "tea"}),)
     )
     fake = FakeLLMClient([proposal, LLMResponse(text="Done.")])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
     return client
 
 

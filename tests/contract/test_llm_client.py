@@ -17,7 +17,6 @@ import pytest
 
 from harness.adapters.llm.azure_openai import AzureOpenAIClient
 from harness.adapters.llm.openai_compatible import OpenAICompatibleClient
-from harness.adapters.llm.parsers import NativeToolCallParser
 from harness.core.llm.client import LLMClient
 from harness.core.types import LLMResponse, Message, Role, ToolSpec
 
@@ -45,7 +44,6 @@ def _openai_compatible_factory(completion) -> LLMClient:
     return OpenAICompatibleClient(
         base_url="http://x/v1",
         model="contract-model",
-        parser=NativeToolCallParser(),
         client=_fake_openai(completion),
     )
 
@@ -55,7 +53,6 @@ def _azure_factory(completion) -> LLMClient:
         deployment="contract-model",
         endpoint="http://x",
         api_version="2024-02-01",
-        parser=NativeToolCallParser(),
         client=_fake_openai(completion),
     )
 
@@ -146,7 +143,6 @@ def _openai_streaming_factory(chunks) -> LLMClient:
     return OpenAICompatibleClient(
         base_url="http://x/v1",
         model="contract-model",
-        parser=NativeToolCallParser(),
         client=_fake_streaming_openai(chunks),
     )
 
@@ -156,7 +152,6 @@ def _azure_streaming_factory(chunks) -> LLMClient:
         deployment="contract-model",
         endpoint="http://x",
         api_version="2024-02-01",
-        parser=NativeToolCallParser(),
         client=_fake_streaming_openai(chunks),
     )
 

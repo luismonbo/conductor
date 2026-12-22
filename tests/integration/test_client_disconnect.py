@@ -102,7 +102,7 @@ async def hung_up_mid_reply(client_with_fake, monkeypatch):
     """A run still waiting for its model when its visitor closes the stream."""
     client, _ = client_with_fake
     llm = HeldLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
     visitor = _Visitor("hello")
     thread_id = (await visitor.next_frame())["thread_id"]
     await asyncio.wait_for(llm.started.wait(), _TIMEOUT)
@@ -135,7 +135,7 @@ async def test_a_hang_up_while_the_run_is_being_recorded_still_records_it(
     client_with_fake, monkeypatch
 ):
     llm = HeldLLM()
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
     recording = asyncio.Event()
     may_land = asyncio.Event()
     landed = asyncio.Event()
