@@ -2,10 +2,11 @@
 
 One pass (`purge`) finds the stale threads in the run store, deletes each one's
 checkpoints and then its runs and guard_decisions rows, then deletes the threads no row
-names (unrecorded: both of their best-effort run-store writes failed) by the time of
-their newest checkpoint, and then the old rows that belong to no thread (blocked first
-messages, legacy runs). harness.cli.purge runs a pass; in production a scheduled
-Container Apps Job runs it daily.
+names (unrecorded: older than the rule that a run starts only once its row is written,
+or their rows were removed by hand) by the time of their newest checkpoint, and then
+the old rows that belong to no thread (blocked first messages, legacy runs).
+harness.cli.purge runs a pass; in production a scheduled Container Apps Job runs it
+daily.
 
 Checkpoints go first. The run-store rows are how the purge finds a thread, so if the
 checkpoint delete fails, the rows stay and the next pass retries the thread. The other

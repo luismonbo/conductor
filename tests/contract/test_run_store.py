@@ -168,6 +168,14 @@ async def test_a_failing_store_fails_closed_on_ownership_and_limits(broken_store
     assert await broken_store.list_threads(SID_A) == []
 
 
+async def test_start_run_says_the_row_was_written(store):
+    assert await store.start_run("r1", "mine", "default", "fake", SID_A) is True
+
+
+async def test_a_failing_store_says_the_run_was_not_recorded(broken_store):
+    assert await broken_store.start_run("r2", "t2", "default", "fake", SID_A) is False
+
+
 async def test_a_failing_store_never_raises_on_writes(broken_store):
     await broken_store.start_run("r2", "t2", "default", "fake", SID_A)
     await broken_store.finish_run("r2", _tokens(1, 1), "final_answer")
@@ -208,7 +216,7 @@ async def test_a_recent_blocked_follow_up_keeps_an_old_thread(store, run_store_c
 
 
 async def test_a_thread_known_only_from_guard_rows_is_found(store, run_store_clock):
-    # An allowed message whose run row was never written (start_run logs and goes on).
+    # An allowed message whose run was never recorded, and so was refused.
     t0 = run_store_clock.now
     await _guard_row(store, "guard-only", allowed=True, reason=None)
 

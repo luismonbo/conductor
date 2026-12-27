@@ -178,7 +178,7 @@ class SqliteRunStore:
         agent: str,
         backend: str,
         session_id: str,
-    ) -> None:
+    ) -> bool:
         try:
             started_at = _now().isoformat()
             await self._conn.execute(
@@ -187,6 +187,8 @@ class SqliteRunStore:
             await self._conn.commit()
         except Exception:
             logger.exception("RunStore.start_run failed for run_id=%s", run_id)
+            return False
+        return True
 
     async def list_threads(self, session_id: str, limit: int = 50) -> list[dict]:
         try:
