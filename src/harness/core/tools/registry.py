@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 
-from harness.core.tools.base import Tool, ToolError
+from harness.core.tools.base import ApprovalTool, Tool, ToolError
 from harness.core.types import ToolCall, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
@@ -25,6 +25,15 @@ class ToolRegistry:
         name = tool.spec.name
         if name in self._tools:
             raise ValueError(f"Tool already registered: {name}")
+        if not tool.spec.read_only and not isinstance(tool, ApprovalTool):
+            # Tools are registered at startup, so the API refuses to start. A tool that
+            # should change something without asking says so with a review() that
+            # returns None; one that forgot a review() would otherwise run unasked.
+            raise ValueError(
+                f"Tool {name!r} may change something but has no review(): set "
+                "read_only=True in its spec if it only reads, or add a review() that "
+                "returns None to run without asking"
+            )
         self._tools[name] = tool
 
     def specs(self) -> list[ToolSpec]:

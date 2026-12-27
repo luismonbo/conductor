@@ -16,7 +16,6 @@ from __future__ import annotations
 from typing import Any
 
 from harness.adapters.llm.openai_wire import _OpenAIBaseClient
-from harness.core.llm.tool_parsing import ToolCallParser
 
 
 class AzureOpenAIClient(_OpenAIBaseClient):
@@ -27,7 +26,6 @@ class AzureOpenAIClient(_OpenAIBaseClient):
         deployment: str,
         endpoint: str,
         api_version: str,
-        parser: ToolCallParser,
         api_key: str | None = None,
         temperature: float = 0.0,
         max_output_tokens: int = 0,
@@ -60,5 +58,5 @@ class AzureOpenAIClient(_OpenAIBaseClient):
                     azure_ad_token_provider=token_provider,
                 )
         super().__init__(
-            client, deployment, parser, temperature, max_output_tokens, reasoning_effort
+            client, deployment, temperature, max_output_tokens, reasoning_effort
         )

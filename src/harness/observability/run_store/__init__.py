@@ -7,7 +7,10 @@ to the same behavior, failures included:
 - owns_thread returns False on any error: it gates access, so it fails closed.
 - tokens_since returns None, and the guard refuses the message: the daily budget
   fails closed.
-- list_threads returns []; start_run, finish_run and record_guard_decision log
+- start_run returns False, and the API refuses the run: an unrecorded run's tokens
+  would never count toward the daily budget, and its visitor could not reopen the
+  thread.
+- list_threads returns []. start_run, finish_run and record_guard_decision log
   and never raise (record_guard_decision returns None).
 - The retention methods (stale_threads, delete_thread_rows, count_unthreaded_before,
   delete_unthreaded_before, unrecorded_threads) raise: the purge
@@ -63,7 +66,10 @@ class RunStore(Protocol):
 
     async def start_run(
         self, run_id: str, thread_id: str, agent: str, backend: str, session_id: str
-    ) -> None: ...
+    ) -> bool:
+        """Record that a run started. False when the row was not written: the run
+        must then not happen."""
+        ...
 
     async def finish_run(
         self, run_id: str, accumulator: TokenAccumulator, stopped_reason: str
@@ -124,10 +130,10 @@ class RunStore(Protocol):
     async def unrecorded_threads(self) -> list[str]:
         """Ids of the threads that have checkpoints but no runs or guard_decisions row.
 
-        The two writes that name a thread (start_run, record_guard_decision) are
-        best-effort, so a conversation whose two writes both failed has checkpoints
-        that stale_threads can't find. Reads LangGraph's `checkpoints` table, which
-        shares this store's database in sqlite and postgres modes
+        stale_threads can't find these. A run starts only once start_run has written
+        its row, so they are older than that rule or lost their rows by hand. Reads
+        LangGraph's `checkpoints` table, which shares this store's database in sqlite
+        and postgres modes
         (orchestration/storage.py); [] where there is no such table (memory mode,
         whose checkpoints MemorySaver keeps).
         """

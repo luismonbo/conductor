@@ -9,7 +9,7 @@ from harness.config.settings import Settings
 
 @pytest.fixture
 def clean_env(monkeypatch):
-    # main.py's load_dotenv() can copy the real .env into os.environ mid-session.
+    # Settings reads os.environ: a level exported in the shell would change the defaults.
     monkeypatch.delenv("HARNESS_LOG_LEVEL", raising=False)
 
 

@@ -29,6 +29,17 @@ async def _memory_with(*facts: str) -> InMemoryLongTerm:
     return memory
 
 
+def test_recall_declares_its_arguments_to_the_model():
+    assert RecallTool(InMemoryLongTerm()).spec.parameters == {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "minLength": 1, "description": "What to recall"},
+            "k": {"type": "integer", "default": 3, "description": "Max results"},
+        },
+        "required": ["query"],
+    }
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "arguments", [{}, {"query": ""}, {"query": "   "}, {"query": None}], ids=repr,
@@ -37,7 +48,7 @@ async def test_recall_explains_a_missing_query(arguments):
     result = await _dispatch(RecallTool(await _memory_with("Luis lives in Madrid")), arguments)
 
     assert result.is_error
-    assert "query is required" in result.content
+    assert result.content == "Tool 'recall' failed: invalid arguments: query is required"
 
 
 @pytest.mark.asyncio
@@ -52,12 +63,21 @@ async def test_recall_reads_a_null_k_as_the_default():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("k", ["many", [3], float("inf"), float("nan")], ids=repr)
+@pytest.mark.parametrize("k", ["many", [3], 3.5], ids=repr)
 async def test_recall_explains_a_k_that_is_not_a_whole_number(k):
     result = await _dispatch(RecallTool(await _memory_with("fact one")), {"query": "fact", "k": k})
 
     assert result.is_error
-    assert "k must be a whole number" in result.content
+    assert result.content == "Tool 'recall' failed: invalid arguments: k must be a whole number"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("k", [float("inf"), float("nan")], ids=repr)
+async def test_recall_explains_a_k_that_is_not_finite(k):
+    result = await _dispatch(RecallTool(await _memory_with("fact one")), {"query": "fact", "k": k})
+
+    assert result.is_error
+    assert result.content == "Tool 'recall' failed: invalid arguments: k must be a finite number"
 
 
 @pytest.mark.asyncio

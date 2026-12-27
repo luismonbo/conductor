@@ -12,7 +12,6 @@ import pytest
 from pydantic import ValidationError
 
 from harness.adapters.llm.azure_openai import AzureOpenAIClient
-from harness.adapters.llm.parsers import NativeToolCallParser
 from harness.config.settings import Settings
 from harness.config.targets import resolve_target_overrides
 from harness.core.types import Message, Role
@@ -52,7 +51,6 @@ async def _sent(reasoning_effort: str | None) -> list[dict]:
     recorder = _Recorder()
     client = AzureOpenAIClient(
         deployment="d", endpoint="https://x", api_version="2024-10-21",
-        parser=NativeToolCallParser(),
         client=SimpleNamespace(chat=SimpleNamespace(completions=recorder)),
         reasoning_effort=reasoning_effort,
     )
@@ -76,7 +74,7 @@ async def test_no_reasoning_effort_is_sent_by_default():
 def test_build_llm_passes_the_setting_to_azure():
     settings = Settings(**_BASE, **_AZURE, azure_reasoning_effort="none")
 
-    assert build_llm(settings, NativeToolCallParser())._reasoning_effort == "none"
+    assert build_llm(settings)._reasoning_effort == "none"
 
 
 def test_an_empty_setting_sends_nothing(monkeypatch):
@@ -84,7 +82,7 @@ def test_an_empty_setting_sends_nothing(monkeypatch):
     monkeypatch.delenv("HARNESS_AZURE_REASONING_EFFORT", raising=False)
     settings = Settings(**_BASE, **_AZURE)
 
-    assert build_llm(settings, NativeToolCallParser())._reasoning_effort is None
+    assert build_llm(settings)._reasoning_effort is None
 
 
 def test_the_setting_refuses_a_reasoning_level():

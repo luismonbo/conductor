@@ -7,7 +7,6 @@ import pytest
 
 from harness.adapters.llm.azure_openai import AzureOpenAIClient
 from harness.adapters.llm.openai_compatible import OpenAICompatibleClient
-from harness.adapters.llm.parsers import NativeToolCallParser
 from harness.config.settings import Settings
 from harness.core.types import Message, Role
 from harness.orchestration.build import build_llm
@@ -39,7 +38,7 @@ def _sdk(recorder: _Recorder) -> SimpleNamespace:
 
 def _compatible(recorder: _Recorder, limit: int):
     return OpenAICompatibleClient(
-        base_url="http://x/v1", model="m", parser=NativeToolCallParser(),
+        base_url="http://x/v1", model="m",
         client=_sdk(recorder), max_output_tokens=limit,
     )
 
@@ -47,7 +46,7 @@ def _compatible(recorder: _Recorder, limit: int):
 def _azure(recorder: _Recorder, limit: int):
     return AzureOpenAIClient(
         deployment="d", endpoint="https://x", api_version="2024-10-21",
-        parser=NativeToolCallParser(), client=_sdk(recorder), max_output_tokens=limit,
+        client=_sdk(recorder), max_output_tokens=limit,
     )
 
 
@@ -81,7 +80,7 @@ def test_build_llm_passes_the_setting():
         llm_backend="openai_compatible", llm_base_url="http://localhost:8080/v1",
         llm_model="m", default_model="", max_output_tokens=777,
     )
-    client = build_llm(settings, NativeToolCallParser())
+    client = build_llm(settings)
     assert client._max_output_tokens == 777
 
 
@@ -91,6 +90,6 @@ def test_build_llm_passes_the_setting_to_azure():
         llm_backend="azure", azure_endpoint="https://example.openai.azure.com",
         azure_api_key="test-azure-key", max_output_tokens=777,
     )
-    client = build_llm(settings, NativeToolCallParser())
+    client = build_llm(settings)
     assert client._max_output_tokens == 777
     assert client._OUTPUT_LIMIT_PARAM == "max_completion_tokens"

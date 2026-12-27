@@ -10,7 +10,7 @@ import harness.orchestration.build as build_module
 from harness.adapters.guard.fake import FakeClassifier
 from harness.adapters.llm.fake import FakeLLMClient
 from harness.core.llm.errors import ContentFiltered
-from harness.core.types import LLMResponse, ToolCall
+from harness.core.types import AgentEvent, LLMResponse, ToolCall
 from harness.observability.run_store.sqlite import SqliteRunStore
 from harness.security.input_guard import GuardLimits, InputGuard
 from harness.security.visitor_text import visitor_text
@@ -23,7 +23,7 @@ _CALCULATE = LLMResponse(
 
 def _use_llm(monkeypatch, llm) -> None:
     """Serve `llm` from the next runtime build (the runtime is built on the first request)."""
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: llm)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: llm)
 
 
 class _FailingLLM:
@@ -49,6 +49,19 @@ class _FailingLLM:
         for token in self._tokens:
             yield token
         raise self._exc
+
+
+class _EmittingGraph:
+    """Stands in for the compiled agent: puts `events` on the run's queue, then ends."""
+
+    def __init__(self, events: list[AgentEvent]) -> None:
+        self._events = events
+
+    async def ainvoke(self, invoke_arg, config, durability=None):
+        queue = config["configurable"]["event_queue"]
+        for event in self._events:
+            await queue.put(event)
+        return {}
 
 
 async def test_tool_detail_stays_out_of_the_stream_and_the_transcript(client_with_fake, monkeypatch):
@@ -175,3 +188,20 @@ async def test_an_italian_run_stopped_by_the_content_filter_gets_the_italian_sen
     assert (frames[-1]["text"], frames[-1]["stopped_reason"]) == (
         visitor_text("content_filter", "it"), "content_filter",
     )
+
+
+async def test_an_event_type_the_filter_does_not_know_is_dropped_and_the_stream_goes_on(
+    client_with_fake, monkeypatch
+):
+    client, _ = client_with_fake
+    graph = _EmittingGraph([
+        AgentEvent(type="token", text="Hel"),
+        AgentEvent(type="delegation", text="the sub-agent's own notes"),
+        AgentEvent(type="final", text="Hello", stopped_reason="final_answer"),
+    ])
+    monkeypatch.setattr(build_module, "build_agent", lambda settings, checkpointer: graph)
+
+    response = await client.post("/chat/stream", json={"message": "hi"})
+
+    assert [f["type"] for f in sse_frames(response)[1:]] == ["token", "final"]
+    assert "sub-agent" not in response.text

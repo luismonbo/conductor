@@ -20,6 +20,7 @@ class _Failing:
         return ToolSpec(
             name="lookup", description="test tool",
             parameters={"type": "object", "properties": {}},
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:

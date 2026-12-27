@@ -23,12 +23,9 @@ async def test_first_response_sets_httponly_cookie(client_with_fake):
     assert "Path=/" in set_cookie
 
 
-async def test_cookie_is_secure_by_default(client_with_fake, monkeypatch, tmp_path):
-    # Assert the shipped default, not a local opt-out: drop any value
-    # load_dotenv copied into the process, and step away from the .env file
-    # Settings would otherwise read directly.
+async def test_cookie_is_secure_by_default(client_with_fake, monkeypatch):
+    # Assert the shipped default, not a local opt-out: drop any value the shell exports.
     monkeypatch.delenv("HARNESS_SESSION_COOKIE_SECURE", raising=False)
-    monkeypatch.chdir(tmp_path)
     client, _ = client_with_fake
 
     set_cookie = (await client.get("/health")).headers["set-cookie"]

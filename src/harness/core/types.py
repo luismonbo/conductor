@@ -58,6 +58,11 @@ class ToolSpec:
     name: str
     description: str
     parameters: dict[str, Any]  # JSON Schema object
+    # MCP's `readOnlyHint`: the tool changes nothing. Not sent to the model (the wire
+    # format builds the function payload field by field). A tool counts as one that may
+    # change things until it says otherwise, and the registry then wants it to have a
+    # review() (ToolRegistry.register).
+    read_only: bool = False
 
 
 @dataclass

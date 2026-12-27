@@ -171,6 +171,7 @@ class ReadFileTool:
                 },
                 "required": ["path"],
             },
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:
@@ -211,6 +212,7 @@ class ListFilesTool:
                     },
                 },
             },
+            read_only=True,
         )
 
     async def run(self, arguments: dict[str, Any]) -> str:

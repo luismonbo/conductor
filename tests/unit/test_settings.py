@@ -56,19 +56,12 @@ def test_default_agent_is_default():
     assert s.agent == "default"
 
 
-def test_get_settings_without_target_matches_plain_defaults(monkeypatch, tmp_path):
-    # HARNESS_LLM_BACKEND explicitly cleared, not just left unset: this
-    # repo's real .env sets it to "azure", and this codebase has known
-    # import-time side effects (pymilvus's own load_dotenv(), main.py's
-    # explicit one) that load .env straight into real os.environ — confirmed
-    # by this test passing alone but failing once collected with the rest of
-    # the suite. chdir alone doesn't help; the pollution is already in
-    # os.environ by the time this runs, not something a fresh .env lookup
-    # would see.
+def test_get_settings_without_target_matches_plain_defaults(monkeypatch):
+    # HARNESS_LLM_BACKEND is cleared, not just left unset: Settings reads os.environ,
+    # and a shell may export it.
     monkeypatch.delenv("HARNESS_TARGET", raising=False)
     monkeypatch.delenv("HARNESS_LLM_BACKEND", raising=False)
     monkeypatch.setenv("HARNESS_API_KEY", "test-key")
-    monkeypatch.chdir(tmp_path)  # no .env here — isolates from the real one
 
     settings = get_settings()
 

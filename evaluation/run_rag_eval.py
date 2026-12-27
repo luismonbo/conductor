@@ -21,7 +21,7 @@ if str(_root) not in sys.path:
     sys.path.append(str(_root))
 
 from harness.config.settings import get_settings  # noqa: E402
-from harness.orchestration.build import build_llm, build_parser, build_rag_pipeline  # noqa: E402
+from harness.orchestration.build import build_llm, build_rag_pipeline  # noqa: E402
 
 from evaluation.rag.dataset import RagDataset  # noqa: E402
 from evaluation.rag.metrics.answer_relevancy import AnswerRelevancyMetric  # noqa: E402
@@ -88,7 +88,7 @@ def main() -> int:
     # Known limitation: the judge shares the generator's model, so a model can
     # grade its own output. There is no separate judge-model config anywhere in
     # this codebase yet; flagged rather than silently accepted.
-    judge_llm = build_llm(settings, build_parser(settings))
+    judge_llm = build_llm(settings)
 
     def pipeline_factory(tracer):
         return build_rag_pipeline(

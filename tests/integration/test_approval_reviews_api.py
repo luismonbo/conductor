@@ -29,7 +29,7 @@ def _propose_two_memories(client_with_fake, monkeypatch) -> httpx2.AsyncClient:
         ),
     )
     fake = FakeLLMClient([two_proposals, LLMResponse(text="Saved both.")])
-    monkeypatch.setattr(build_module, "build_llm", lambda settings, parser: fake)
+    monkeypatch.setattr(build_module, "build_llm", lambda settings: fake)
     return client
 
 

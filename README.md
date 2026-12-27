@@ -67,7 +67,10 @@ library and the harness itself, so anything behind a port is swapped by configur
   card wait too. The answer can come minutes later, from another tab or after a restart:
   `POST /resume/{thread_id}` continues the run with approve, deny, or feedback for the model. An
   answer counts only for the interrupt it names, so a stale or repeated one gets 409 instead of
-  deciding the wrong call.
+  deciding the wrong call. An answer has a fixed shape and is saved before its call runs, and
+  feedback, which the model reads, is refused with 422 where the input guard is on, because
+  `/resume` does not screen text. Every tool says whether it only reads (`read_only`, MCP's
+  convention); one that may change something and has no `review` is refused at startup.
 - **Layers point inward.** Adapters implement the ports in `core/`, and one composition root
   ([build.py](src/harness/orchestration/build.py)) picks them from settings, so a model
   provider, a store or the entry agent is a configuration change: both LLM clients speak the
@@ -103,7 +106,8 @@ library and the harness itself, so anything behind a port is swapped by configur
   address as its /64): 15 a minute on the routes that call the model, 60 elsewhere, and the
   limiter's key is never logged. Messages are capped in length, each model call in output tokens,
   and all visitors together by a daily token budget: the provider's monthly quota divided by 30,
-  so one heavy day can't spend the month.
+  so one heavy day can't spend the month. A run that can't be recorded doesn't start, since
+  its tokens would not be counted.
 - **Input guard.** Microsoft-Decision-1.1 screens every message for prompt extraction, requests for
   private information and off-topic use before the agent sees it, with thresholds calibrated on
   labeled cases. It fails closed: when it cannot decide (the classifier fails or leaves a check

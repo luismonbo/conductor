@@ -1,13 +1,13 @@
 """OpenAI Chat Completions wire-format helpers and shared adapter base.
 
-`message_to_wire`, `spec_to_wire`, `build_request_messages`, `parse_completion`
-are pure functions shared by every adapter that speaks the OpenAI shape (Azure,
-llama-server, vLLM, Ollama). They import no provider SDK; `parse_completion`
-duck-types the response so helpers are testable with plain SimpleNamespace stubs.
+`message_to_wire`, `spec_to_wire` and `parse_completion` are pure functions shared
+by every adapter that speaks the OpenAI shape (Azure, llama-server, vLLM, Ollama).
+They import no provider SDK; `parse_completion` duck-types the response so helpers
+are testable with plain SimpleNamespace stubs.
 
 `_OpenAIBaseClient` owns the single `generate()` body that all OpenAI-shaped
 adapters reuse. Subclasses only need to build the right SDK client and call
-`super().__init__(client, model_id, parser, temperature)`.
+`super().__init__(client, model_id, temperature)`.
 """
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from typing import Any, AsyncGenerator
 
 from harness.core.llm.client import LLMClient
 from harness.core.llm.errors import ContentFiltered
-from harness.core.llm.tool_parsing import ToolCallParser
 from harness.core.types import LLMResponse, Message, Role, ToolCall, ToolSpec
 
 
@@ -52,24 +51,6 @@ def spec_to_wire(spec: ToolSpec) -> dict[str, Any]:
             "parameters": spec.parameters,
         },
     }
-
-
-def build_request_messages(
-    messages: list[Message],
-    parser: ToolCallParser,
-    tools: list[ToolSpec] | None,
-) -> list[dict[str, Any]]:
-    """Translate messages and fold the parser's addendum into the system turn.
-
-    Returns a fresh list of wire dicts; the input Messages are never mutated.
-    The native parser returns an empty addendum, so this is a no-op there.
-    """
-    wire = [message_to_wire(m) for m in messages]
-    if tools:
-        addendum = parser.system_prompt_addendum(tools)
-        if addendum and wire and wire[0]["role"] == "system":
-            wire[0] = {**wire[0], "content": wire[0]["content"] + "\n\n" + addendum}
-    return wire
 
 
 def _decode_args(tc: Any) -> dict:
@@ -146,7 +127,7 @@ class _OpenAIBaseClient(LLMClient):
     """Shared generate() body for all OpenAI Chat Completions-shaped adapters.
 
     Subclasses build their SDK client (AsyncOpenAI / AsyncAzureOpenAI) and
-    call super().__init__(client, model_id, parser, temperature). They inherit
+    call super().__init__(client, model_id, temperature). They inherit
     generate() and model_id for free with no duplication.
     """
 
@@ -159,14 +140,12 @@ class _OpenAIBaseClient(LLMClient):
         self,
         client: Any,
         model_id: str,
-        parser: ToolCallParser,
         temperature: float,
         max_output_tokens: int = 0,
         reasoning_effort: str | None = None,
     ) -> None:
         self._client = client
         self._model_id = model_id
-        self._parser = parser
         self._temperature = temperature
         self._max_output_tokens = max_output_tokens  # 0 = no limit sent
         self._reasoning_effort = reasoning_effort  # None = not sent
@@ -190,7 +169,7 @@ class _OpenAIBaseClient(LLMClient):
         tools: list[ToolSpec] | None = None,
         model: str | None = None,
     ) -> LLMResponse:
-        wire_messages = build_request_messages(messages, self._parser, tools)
+        wire_messages = [message_to_wire(m) for m in messages]
         kwargs: dict = {
             "model": model or self._model_id,
             "messages": wire_messages,
@@ -209,7 +188,7 @@ class _OpenAIBaseClient(LLMClient):
         tools: list[ToolSpec] | None = None,
         model: str | None = None,
     ) -> AsyncGenerator[str | LLMResponse, None]:
-        wire_messages = build_request_messages(messages, self._parser, tools)
+        wire_messages = [message_to_wire(m) for m in messages]
         kwargs: dict = {
             "model": model or self._model_id,
             "messages": wire_messages,

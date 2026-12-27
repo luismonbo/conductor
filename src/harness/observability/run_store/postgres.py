@@ -165,7 +165,7 @@ class PostgresRunStore:
 
     async def start_run(
         self, run_id: str, thread_id: str, agent: str, backend: str, session_id: str
-    ) -> None:
+    ) -> bool:
         try:
             async with self._pool.connection() as conn:
                 await conn.execute(
@@ -173,6 +173,8 @@ class PostgresRunStore:
                 )
         except Exception:
             logger.exception("RunStore.start_run failed for run_id=%s", run_id)
+            return False
+        return True
 
     async def list_threads(self, session_id: str, limit: int = 50) -> list[dict]:
         try:
