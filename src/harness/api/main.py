@@ -38,7 +38,11 @@ from harness.observability.token_accumulator import TokenAccumulator
 from harness.orchestration.build import AgentRuntime, build_input_guard, build_runtime
 from harness.security import egress
 from harness.security.input_guard import GuardContext, InputGuard
-from harness.security.visitor_text import VisitorLanguage, configured_language
+from harness.security.visitor_text import (
+    VisitorLanguage,
+    configured_language,
+    visitor_text,
+)
 
 # Settings() reads HARNESS_-prefixed vars straight from .env itself, but
 # get_settings() reads HARNESS_TARGET through os.environ, which needs the file
@@ -525,7 +529,8 @@ async def chat_stream(request: Request, req: ChatRequest, _auth: None = Depends(
 
     A message the input guard blocks gets one ``final`` frame with the refusal
     (``stopped_reason: "blocked"``) and nothing else: no thread_id frame, no
-    run, no checkpoint write.
+    run, no checkpoint write. So does a message whose run the store cannot
+    record, with the "unavailable" sentence.
 
     409 while another run holds the thread (see _claim_thread).
     """
@@ -596,9 +601,12 @@ async def _start_chat(
         "model_override": req.model if settings.llm_backend in _MODEL_OVERRIDE_SAFE_BACKENDS else None,
     }
 
-    await run_store.start_run(
+    if not await run_store.start_run(
         run_id, thread_id, agent_name, settings.llm_backend, request.state.sid
-    )
+    ):
+        # Fail closed: its tokens would never count toward the daily budget, and the
+        # visitor could not reopen the thread.
+        return _blocked_response(visitor_text("unavailable", decision.language))
 
     task = start(_run_graph(
         graph, input_state, config, thread_id, run_id,
@@ -626,7 +634,7 @@ async def resume_run(request: Request, thread_id: str, req: ResumeRequest, _auth
     The answer names its interrupt (``interrupt_id``, from the interrupt frame's
     args): 409 unless that interrupt is pending, so an answer sent twice or from
     another tab never lands on the card after it. 409 also while another run holds
-    the thread.
+    the thread. 503, with the card still pending, when the run cannot be recorded.
 
     Response: same SSE stream as /chat/stream (starts with thread_id frame).
     """
@@ -688,9 +696,12 @@ async def _start_resume(
     }
 
     run_store = await _get_run_store()
-    await run_store.start_run(
+    if not await run_store.start_run(
         run_id, thread_id, settings.agent, settings.llm_backend, request.state.sid
-    )
+    ):
+        # As for a message. Refused before the run starts, so the call stays unrun
+        # and its card pending.
+        raise HTTPException(status_code=503, detail="unavailable, try again")
 
     # Keyed by the interrupt's id, the decision reaches that interrupt and no other.
     # "sync" saves each step before the next starts. By default LangGraph saves a step

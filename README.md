@@ -106,7 +106,8 @@ library and the harness itself, so anything behind a port is swapped by configur
   address as its /64): 15 a minute on the routes that call the model, 60 elsewhere, and the
   limiter's key is never logged. Messages are capped in length, each model call in output tokens,
   and all visitors together by a daily token budget: the provider's monthly quota divided by 30,
-  so one heavy day can't spend the month.
+  so one heavy day can't spend the month. A run that can't be recorded doesn't start, since
+  its tokens would not be counted.
 - **Input guard.** Microsoft-Decision-1.1 screens every message for prompt extraction, requests for
   private information and off-topic use before the agent sees it, with thresholds calibrated on
   labeled cases. It fails closed: when it cannot decide (the classifier fails or leaves a check
