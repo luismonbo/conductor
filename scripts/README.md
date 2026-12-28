@@ -65,7 +65,7 @@ startup. `config/targets/luismonbo-com.yaml` names the container; `--target` pic
 |---|---|
 | `uv run scripts/wiki.py check` | Checks the pages the way the app reads them: kebab-case `.md` paths, UTF-8, a title, at most 8,000 characters, no broken `[[links]]`, an `index.md`, no symlinks, no hidden characters (zero-width, direction-changing, invisible tags) (`--json`) |
 | `uv run scripts/wiki.py diff` | Compares with the container: new, changed, only in Blob (`--full` shows the text with hidden characters escaped, `--json`) |
-| `uv run scripts/wiki.py push` | Checks, shows the plan, asks, uploads, restarts the app's active revision and checks that the new replica logged `wiki loaded: N pages` (`--full`, `--delete`, `--no-restart`, `--yes`) |
+| `uv run scripts/wiki.py push` | Checks, shows the plan, asks, uploads, restarts the app's active revision (or wakes the app, when it has scaled to zero) and checks that the new replica logged `wiki loaded: N pages` (`--full`, `--delete`, `--no-restart`, `--yes`) |
 
 - Sign in with `az login`. Uploads need Storage Blob Data Contributor on the container, and the
   restart a role that can restart the Container App.

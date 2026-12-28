@@ -1,8 +1,10 @@
 """scripts/_wiki_app.py: restarting the Container App through `az` and checking the wiki it loaded."""
 from __future__ import annotations
 
+import io
 import json
 import subprocess
+import urllib.error
 from types import SimpleNamespace
 
 import pytest
@@ -211,3 +213,54 @@ def test_wiki_loaded_line_escapes_terminal_controls():
     line, _ = wa.wiki_loaded_line(az, REF, REV, f"{REV}-new", sleep=lambda _: None, clock=Clock(0))
 
     assert "\x1b" not in line
+
+
+HOST = "prod-ca-web-harness-westeu-001.example-1a2b3c4d.westeurope.azurecontainerapps.io"
+
+
+def test_fqdn_returns_the_apps_ingress_host():
+    az = FakeAz({("show", "-n"): f"{HOST}\n"})
+
+    assert wa.fqdn(az, REF) == HOST
+
+
+@pytest.mark.parametrize("output", ["", "\n", "localhost", "https://example.com", "a b.example.com", "x.com/health"])
+def test_fqdn_refuses_anything_but_a_host_name(output):
+    az = FakeAz({("show", "-n"): output})
+
+    with pytest.raises(ScriptError, match="^az returned an unexpected host name: "):
+        wa.fqdn(az, REF)
+
+
+def test_wake_requests_the_health_route_over_https():
+    az = FakeAz({("show", "-n"): HOST})
+    requests: list[tuple[str, float]] = []
+
+    wa.wake(az, REF, lambda url, timeout: requests.append((url, timeout)))
+
+    assert requests == [(f"https://{HOST}/health", 120.0)]
+
+
+def test_fetch_url_reads_the_response(monkeypatch):
+    opened: list[tuple[str, float]] = []
+
+    def urlopen(url, timeout):
+        opened.append((url, timeout))
+        return io.BytesIO(b"ok")
+
+    monkeypatch.setattr(wa.urllib.request, "urlopen", urlopen)
+
+    wa.fetch_url(f"https://{HOST}/health", 120.0)
+
+    assert opened == [(f"https://{HOST}/health", 120.0)]
+
+
+def test_fetch_url_says_the_pages_are_uploaded_when_the_wake_fails(monkeypatch):
+    def urlopen(url, timeout):
+        raise urllib.error.URLError("timed out")
+
+    monkeypatch.setattr(wa.urllib.request, "urlopen", urlopen)
+
+    with pytest.raises(ScriptError, match="^couldn't wake the app: .*timed out.*it loads the uploaded pages when it next starts$"):
+        wa.fetch_url(f"https://{HOST}/health", 120.0)
+

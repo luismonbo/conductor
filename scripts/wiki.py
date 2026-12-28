@@ -148,8 +148,12 @@ def _restart_and_verify(ref: _wiki_app.AppRef, expected: int) -> None:
     az = _wiki_app.run_az
     revision = _wiki_app.active_revision(az, ref)
     before = _wiki_app.replica_names(az, ref, revision)
-    _wiki_app.restart(az, ref, revision)
-    print(f"Restarted {revision}; waiting for a new replica...")
+    if before:
+        _wiki_app.restart(az, ref, revision)
+        print(f"Restarted {revision}; waiting for a new replica...")
+    else:
+        _wiki_app.wake(az, ref, _wiki_app.fetch_url)
+        print(f"{revision} was asleep; woke it, waiting for its replica...")
     replica = _wiki_app.wait_for_new_replica(az, ref, revision, before)
     line, count = _wiki_app.wiki_loaded_line(az, ref, revision, replica)
     print(line)
