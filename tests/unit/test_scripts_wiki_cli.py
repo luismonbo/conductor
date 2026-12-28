@@ -168,6 +168,20 @@ def test_push_uploads_restarts_and_verifies(env, capsys):
     assert len(env.answers) == 1
 
 
+def test_push_wakes_a_sleeping_app_instead_of_restarting_it(env, capsys):
+    env.az.responses[("replica", "list")] = ["[]", replicas((NEW, "Running"))]
+    env.az.responses[("show", "-n")] = ["app.example.westeurope.azurecontainerapps.io\n"]
+    requests: list[str] = []
+    env.monkeypatch.setattr(_wiki_app, "fetch_url", lambda url, timeout: requests.append(url))
+
+    assert push(*APP_FLAGS) == 0
+
+    out = capsys.readouterr().out
+    assert requests == ["https://app.example.westeurope.azurecontainerapps.io/health"]
+    assert env.az.called("revision", "restart") == []
+    assert "wiki loaded: 3 pages" in out
+
+
 def test_push_deletes_only_with_delete(env):
     env.store.blobs["gone.md"] = (b"x", '"0x0901"')
     env.az.responses[("logs", "show")] = [loaded(4), loaded(3)]
