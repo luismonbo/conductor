@@ -292,7 +292,7 @@ def build_agent(
 ):
     """Compile one agent on the shared loop: the entry agent unless `name` says otherwise.
 
-    The prompt, tools and model pin all come from the agent's folder
+    The prompt, tools, model pin and language notes all come from the agent's folder
     (agents/<name>/agent.py); nothing about an agent comes from config.
     """
     # Deferred: callers that never run an agent (ingestion, the CLI) should not
@@ -306,6 +306,7 @@ def build_agent(
         registry=definition.tools(build_tool_deps(settings, long_term)),
         system_prompt=definition.prompt,
         model_pin=definition.model,
+        language_notes=definition.language_notes,
         context_turns=settings.context_turns,
     )
 

@@ -1,5 +1,8 @@
 """Restart the Container App so it reloads the wiki, then check what it loaded.
 
+An app that scaled to zero has no replica to restart: one request to /health wakes it, and the
+replica that starts reads the new pages.
+
 Every Azure call goes through the `az` CLI as an argument list (never a shell string), signed in
 as the owner's `az login`. Names are checked before they're passed on, including the ones `az`
 returns. Only the app's `wiki loaded: N pages` log line is ever read back and printed: other log
@@ -11,6 +14,7 @@ import json
 import re
 import subprocess
 import time
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -18,12 +22,15 @@ from typing import Any
 from _common import ScriptError, visible
 
 Az = Callable[[list[str], float], str]
+Fetch = Callable[[str, float], None]
 
 _APP = re.compile(r"^(?!.*--)[a-z][a-z0-9-]{0,30}[a-z0-9]$")
 _RESOURCE_GROUP = re.compile(r"^[-\w.()]{0,89}[-\w()]$", re.ASCII)
 _K8S_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,251}[a-z0-9])?$")
+_HOST_NAME = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
 _WIKI_LOADED = re.compile(r"harness\.adapters\.wiki\.pages: wiki loaded: (\d+) pages from ")
 _CALL_TIMEOUT = 120.0
+_WAKE_TIMEOUT = 120.0  # a cold start takes well under a minute
 
 
 @dataclass(frozen=True)
@@ -110,6 +117,31 @@ def _replicas(az: Az, ref: AppRef, revision: str) -> list[tuple[str, str]]:
         state = properties.get("runningState", "") if isinstance(properties, dict) else ""
         replicas.append((name, str(state)))
     return replicas
+
+
+def fqdn(az: Az, ref: AppRef) -> str:
+    """The app's public host name, refused unless it looks like one."""
+    name = az(
+        ["containerapp", "show", *_app_args(ref), "--query", "properties.configuration.ingress.fqdn", "-o", "tsv"],
+        _CALL_TIMEOUT,
+    ).strip()
+    if not _HOST_NAME.match(name):
+        raise ScriptError(f"az returned an unexpected host name: {visible(repr(name))}")
+    return name
+
+
+def fetch_url(url: str, timeout: float) -> None:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            response.read()
+    except OSError as exc:  # URLError, HTTPError and timeouts
+        raise ScriptError(
+            f"couldn't wake the app: {visible(str(exc))}; it loads the uploaded pages when it next starts"
+        ) from exc
+
+
+def wake(az: Az, ref: AppRef, fetch: Fetch) -> None:
+    fetch(f"https://{fqdn(az, ref)}/health", _WAKE_TIMEOUT)
 
 
 def replica_names(az: Az, ref: AppRef, revision: str) -> set[str]:

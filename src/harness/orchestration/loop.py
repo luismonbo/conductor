@@ -19,16 +19,16 @@ Event delivery: nodes push AgentEvent objects into an asyncio.Queue passed
 via config["configurable"]["event_queue"]. The API layer puts the None sentinel
 in its _run() finally block to close the SSE stream.
 
-Each agent supplies its prompt, tools and optional model pin through its
-AgentDefinition (harness.agents.definition); orchestration.build.build_agent
-compiles it here.
+Each agent supplies its prompt, tools, optional model pin and language notes
+through its AgentDefinition (harness.agents.definition);
+orchestration.build.build_agent compiles it here.
 """
 from __future__ import annotations
 
 import asyncio
 import inspect
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from itertools import takewhile
 from typing import Annotated, Any, NotRequired
 
@@ -39,6 +39,7 @@ from langgraph.channels.delta import DeltaChannel
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt
 
+from harness.core.language import Language
 from harness.core.llm.client import LLMClient
 from harness.core.llm.errors import ContentFiltered
 from harness.core.llm.model_resolution import resolve_model
@@ -289,9 +290,11 @@ def build_graph(
     registry: ToolRegistry,
     system_prompt: str,
     model_pin: str | None = None,
+    language_notes: Mapping[Language, str] | None = None,
     context_turns: int = 0,
 ) -> Any:
-    """Compile the loop for one agent: its tools, its prompt, its optional model pin.
+    """Compile the loop for one agent: its tools, its prompt, its optional model pin
+    and its notes for visitors who write in a given language.
 
     orchestration.build passes these from the agent's AgentDefinition, and
     context_turns from the settings (0 sends the whole thread); tests pass
@@ -302,7 +305,9 @@ def build_graph(
         queue: asyncio.Queue = config["configurable"]["event_queue"]
         msgs = _answer_abandoned_calls(_window(state["messages"], context_turns))
         if not msgs or msgs[0].role != Role.SYSTEM:
-            msgs = [Message(role=Role.SYSTEM, content=system_prompt)] + msgs
+            note = (language_notes or {}).get(configured_language(config["configurable"]))
+            prompt = f"{system_prompt}\n\n{note}" if note else system_prompt
+            msgs = [Message(role=Role.SYSTEM, content=prompt)] + msgs
         if (notice := _declined_notice(msgs)) is not None:
             msgs = [*msgs, Message(role=Role.SYSTEM, content=notice)]
 
