@@ -10,8 +10,9 @@ Questions refer to the state keys InputGuard builds: `visitor_message`,
 and gender-neutral because this file is committed code; the site's own scope
 comes from its system prompt.
 
-LANGUAGE_QUESTIONS ride in the same request and only pick the language of the
-visitor's refusals and errors: they never block and take no part in BATTERY's
+LANGUAGE_QUESTIONS ride in the same request. They pick the language of the
+visitor's refusals and errors, and with it the agent's language note
+(AgentDefinition.language_notes); they never block and take no part in BATTERY's
 precedence. Their threshold is calibrated on
 evaluation/guard/datasets/language_v1.json.
 

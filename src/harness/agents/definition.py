@@ -6,10 +6,11 @@ orchestration.build compiles it on the shared loop (orchestration/loop.py).
 """
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 
 from harness.config.settings import Settings
+from harness.core.language import Language
 from harness.core.memory.store import LongTermMemory
 from harness.core.rag.ports import Retriever, VectorStore
 from harness.core.tools.registry import ToolRegistry
@@ -41,3 +42,7 @@ class AgentDefinition:
     tools: Callable[[ToolDeps], ToolRegistry]
     # Pin: a LiteLLM profile name, or an Azure deployment on the azure backend.
     model: str | None = None
+    # Rules for replies in one language, added to the prompt only while the guard judges
+    # that the visitor writes in it. Without the guard, and after /resume, every visitor
+    # counts as English.
+    language_notes: Mapping[Language, str] = field(default_factory=dict)

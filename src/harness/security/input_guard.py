@@ -11,7 +11,8 @@ checked (the owner's call, 2026-11-20). Cancellation is never swallowed.
 
 The same request asks the visitor's language, and every refusal comes in it. A
 language question the classifier leaves out counts as 0, so a bad language
-answer costs at most the refusal's language, never a check. A limit that
+answer costs at most the refusal's language and the agent's language note
+(AgentDefinition.language_notes), never a check. A limit that
 refuses first still asks the language questions alone, with the message's
 first LANGUAGE_ONLY_MESSAGE_CHARS characters; when that request fails, the
 refusal is English.
