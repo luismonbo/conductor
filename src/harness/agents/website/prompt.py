@@ -53,3 +53,12 @@ SYSTEM_PROMPT = (
     "DO NOT make up answers or speculate about Luis' work, skills or interests. "
     "DO NOT cite sources."
 )
+
+# Added to the prompt only for visitors who write in German, and not part of the text the
+# guard judges against. Inside SYSTEM_PROMPT this rule spilled over: French replies said
+# "employé·es".
+GERMAN_NOTE = (
+    "If you reply in German, write words for people in general with the gender colon, "
+    "such as 'Nutzer:innen' or 'Kolleg:innen', never with an asterisk and never in the "
+    "masculine alone. For Luis himself, use the masculine."
+)

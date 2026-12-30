@@ -12,6 +12,7 @@ from harness.adapters.memory.in_memory import InMemoryLongTerm
 from harness.config.settings import Settings
 from harness.core.types import LLMResponse, Message, Role
 from harness.orchestration.build import build_tool_deps
+from harness.security.visitor_text import VisitorLanguage
 
 
 def _settings(**overrides) -> Settings:
@@ -59,6 +60,25 @@ async def test_builds_the_entry_agent_from_its_definition(monkeypatch, fixture_a
     assert llm.calls[0][0] == Message(role=Role.SYSTEM, content="You are the good fixture agent.")
     assert llm.offered[0] == {"calculator"}
     assert llm.requested_models == ["fixture-model"]
+
+
+async def test_the_agents_language_notes_reach_the_loop(monkeypatch, fixture_agents):
+    llm = _RecordingLLM()
+    monkeypatch.setattr(build_module, "build_llm", lambda *args: llm)
+    graph = build_module.build_agent(_settings(agent="good"), MemorySaver())
+
+    await graph.ainvoke(
+        {"messages": [Message(role=Role.USER, content="hi")], "iteration": 0, "max_iterations": 2},
+        {"configurable": {
+            "thread_id": "t",
+            "event_queue": asyncio.Queue(),
+            "visitor_language": VisitorLanguage("de"),
+        }},
+    )
+
+    assert llm.calls[0][0].content == (
+        "You are the good fixture agent.\n\nThe good fixture agent's German note."
+    )
 
 
 async def test_a_name_builds_that_agent_instead_of_the_entry_agent(monkeypatch, fixture_agents):

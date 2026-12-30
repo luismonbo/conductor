@@ -37,3 +37,10 @@ def test_does_not_start_without_its_wiki_and_shows_why():
 def test_the_prompt_sends_the_model_to_the_wiki():
     assert "wiki index" in AGENT.prompt
     assert "documents you can search" not in AGENT.prompt
+
+
+def test_only_german_visitors_get_the_gender_colon_rule():
+    # In the prompt itself, the rule put "employé·es" into French replies.
+    assert list(AGENT.language_notes) == ["de"]
+    assert "'Nutzer:innen'" in AGENT.language_notes["de"]
+    assert ":innen" not in AGENT.prompt
